@@ -23,6 +23,7 @@ const {
 } = require("./game-loop-rules.js");
 const validationEngine = require("./validation-engine-v26.cjs");
 const validationCacheStore = require("./validation-cache-v25.cjs");
+const { lexiconDecision } = require("./answer-lexicon.cjs");
 const publicBotEngine = require("./public-bot-engine-v1.cjs");
 const {
   DEFAULT_COINS,
@@ -44,6 +45,36 @@ const io = new Server(server, SOCKET_CORS_ORIGIN
 // Chaque module (amis, chat, admin, coffres…) ajoute son propre écouteur
 // « connection » : ce nombre est normal, ce n'est pas une fuite mémoire.
 io.of("/").setMaxListeners(30);
+
+// Filet de sécurité : une erreur dans un gestionnaire Socket.IO (souvent
+// asynchrone) ne doit jamais faire tomber le serveur et toutes les parties.
+// Le joueur reçoit une réponse d'erreur au lieu d'attendre indéfiniment.
+// Doit rester le PREMIER écouteur « connection » enregistré.
+io.on("connection", socket => {
+  const register = socket.on.bind(socket);
+  socket.on = (event, handler) => {
+    if (typeof handler !== "function") return register(event, handler);
+    return register(event, (...args) => {
+      const callback = typeof args[args.length - 1] === "function" ? args[args.length - 1] : null;
+      const fail = err => {
+        console.error(`Erreur dans « ${event} »:`, err?.stack || err?.message || err);
+        try { callback?.({ ok:false, error:"Action impossible pour le moment. Réessaie." }); } catch {}
+      };
+      try {
+        const result = handler(...args);
+        if (result && typeof result.catch === "function") result.catch(fail);
+        return result;
+      } catch (err) {
+        fail(err);
+        return undefined;
+      }
+    });
+  };
+});
+
+process.on("unhandledRejection", err => {
+  console.error("Promesse rejetée non gérée:", err?.stack || err?.message || err);
+});
 
 // Validate application packets before any feature handler receives them.
 io.use((socket, next) => {
@@ -87,7 +118,7 @@ require("./reward-chests-hook.js")(io);
 
 const PORT = process.env.PORT || 3000;
 const BUILD_VERSION = require("./package.json").version;
-const SOURCE_RELEASE = "1.49.0-stable";
+const SOURCE_RELEASE = "1.49.1-stable";
 const IS_RENDER = String(process.env.RENDER || "").toLowerCase() === "true";
 const RENDER_GIT_COMMIT = String(process.env.RENDER_GIT_COMMIT || "").trim();
 const PROCESS_STARTED_AT = Date.now();
@@ -2284,11 +2315,14 @@ async function testOpenAIConnection() {
   }
 }
 
-async function callValidationModel(items, letter, { review = false } = {}) {
+async function callValidationModel(items, letter, { review = false, timeoutMs = AUTO_VALIDATION_TIMEOUT_MS } = {}) {
   if (!OPENAI_API_KEY || !items.length) return null;
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), AUTO_VALIDATION_TIMEOUT_MS);
+  const timeout = setTimeout(
+    () => controller.abort(),
+    Math.max(1000, Math.min(AUTO_VALIDATION_TIMEOUT_MS, Number(timeoutMs) || AUTO_VALIDATION_TIMEOUT_MS))
+  );
   const payloadItems = makeValidationPayload(items, letter);
 
   const reviewInstructions = review
@@ -2405,43 +2439,72 @@ function shouldCacheDecision(item) {
   return confidence >= 90 && !["ai_unavailable", "semantic_validation_disabled", "review_unresolved"].includes(item.reason);
 }
 
-async function validateInBatches(items, letter, options = {}) {
+// Délai minimal utile pour lancer un appel IA avant la limite de la manche.
+const VALIDATION_MIN_CALL_MS = 2500;
+
+/**
+ * Valide les réponses par lots. Un lot en échec (délai, JSON incomplet…)
+ * n'annule plus toute la correction : il est retenté une fois s'il reste du
+ * temps, et seules ses réponses restent sans résultat.
+ * Renvoie { results, failedIds }.
+ */
+async function validateInBatches(items, letter, { review = false, deadline = Infinity } = {}) {
   const batches = [];
   for (let i = 0; i < items.length; i += OPENAI_VALIDATION_BATCH_SIZE) {
     batches.push(items.slice(i, i + OPENAI_VALIDATION_BATCH_SIZE));
   }
 
-  const groupedResults = await validationEngine.mapWithConcurrency(
+  const remaining = () => deadline - Date.now();
+
+  async function attempt(batch) {
+    const timeLeft = remaining();
+    if (timeLeft < VALIDATION_MIN_CALL_MS) {
+      throw new OpenAIRequestError("Plus assez de temps pour vérifier", { code: "timeout", retryable: false });
+    }
+    const results = await callValidationModel(batch, letter, {
+      review,
+      timeoutMs: timeLeft - 500
+    });
+    if (!Array.isArray(results)) {
+      throw new OpenAIRequestError("Aucun résultat de validation", { code: "missing_results", retryable: false });
+    }
+    const wanted = new Set(batch.map(item => item.id));
+    return results.filter(result => result && wanted.has(result.id));
+  }
+
+  const grouped = await validationEngine.mapWithConcurrency(
     batches,
     OPENAI_VALIDATION_CONCURRENCY,
     async batch => {
-      // Une seule tentative par passe. La passe primaire est déjà rapide et
-      // la seconde passe de review est réservée aux cas réellement ambigus.
-      // Empiler des retries ici pouvait dépasser le watchdog de la manche.
-      const results = await callValidationModel(batch, letter, options);
-
-      if (!results) {
-        throw new OpenAIRequestError(
-          "Aucun résultat de validation",
-          { code: "missing_results", retryable: false }
+      let results = [];
+      try {
+        results = await attempt(batch);
+      } catch (err) {
+        console.warn(
+          `Lot de validation en échec (${batch.length} réponse(s), ${err?.code || "erreur"}):`,
+          sanitizeOpenAIErrorMessage(err?.message)
         );
+        if (err?.retryable === false || err?.status === 401 || err?.status === 403) return [];
       }
 
-      const returnedIds = new Set(
-        results.map(result => result?.id).filter(Boolean)
-      );
-      if (batch.some(item => !returnedIds.has(item.id))) {
-        throw new OpenAIRequestError(
-          "Réponse IA incomplète",
-          { code: "incomplete_results", retryable: true }
-        );
+      // Seconde chance pour les réponses manquantes, si le temps le permet.
+      const answered = new Set(results.map(result => result.id));
+      const missing = batch.filter(item => !answered.has(item.id));
+      if (missing.length && remaining() >= VALIDATION_MIN_CALL_MS + 1000) {
+        try {
+          results = results.concat(await attempt(missing));
+        } catch (err) {
+          console.warn("Nouvelle tentative de validation en échec:", sanitizeOpenAIErrorMessage(err?.message));
+        }
       }
-
       return results;
     }
   );
 
-  return groupedResults.flat();
+  const results = grouped.flat();
+  const answered = new Set(results.map(result => result.id));
+  const failedIds = items.filter(item => !answered.has(item.id)).map(item => item.id);
+  return { results, failedIds };
 }
 
 function validationPrewarmKey(room, player, roundIndex) {
@@ -2488,6 +2551,7 @@ function queuePlayerValidationPrewarm(room, player) {
     for (const item of items) {
       const local = localSemanticDecision(item);
       if (local) continue;
+      if (lexiconDecision(item.category, item.answer)) continue;
 
       const learned = learnedAnswers.get(
         learnedAnswerKey(item.category, item.answer)
@@ -2512,10 +2576,10 @@ function queuePlayerValidationPrewarm(room, player) {
 
     if (!unresolved.length) return;
 
-    const primaryResults = await validateInBatches(
+    const { results: primaryResults } = await validateInBatches(
       unresolved,
       letter,
-      { review: false }
+      { review: false, deadline: Date.now() + AUTO_VALIDATION_HARD_LIMIT_MS }
     );
     const primaryById = new Map(
       primaryResults.map(result => [result.id, result])
@@ -2644,6 +2708,16 @@ async function runAutomaticValidation(room, roundAtStart) {
       continue;
     }
 
+    const known = lexiconDecision(item.category, item.answer);
+    if (known) {
+      item.status = known.status;
+      item.reason = known.reason;
+      item.aiConfidence = known.confidence;
+      item.validationSource = known.source;
+      item.correction = "";
+      continue;
+    }
+
     const learned = learnedAnswers.get(learnedAnswerKey(item.category, item.answer));
     if (learned && ["valid", "invalid"].includes(learned.status) && Number(learned.confidence || 0) >= 95) {
       item.status = learned.status;
@@ -2678,10 +2752,12 @@ async function runAutomaticValidation(room, roundAtStart) {
     return;
   }
 
+  // Marge pour finir avant le chien de garde de la manche.
+  const deadline = Date.now() + AUTO_VALIDATION_HARD_LIMIT_MS - 3000;
   const needsReview = [];
   try {
     if (unresolved.length) {
-      const primaryResults = await validateInBatches(unresolved, letter, { review: false });
+      const { results: primaryResults } = await validateInBatches(unresolved, letter, { review: false, deadline });
       if (validation.status === "complete") return;
       const primaryById = new Map(primaryResults.map(result => [result.id, result]));
 
@@ -2689,46 +2765,51 @@ async function runAutomaticValidation(room, roundAtStart) {
         const result = primaryById.get(item.id);
         if (shouldAcceptPrimary(item, result)) {
           applyAiDecision(item, result, letter, "ai_primary");
-        } else {
-          const normalized = normalizeAiResult(result);
-          if (!normalized) {
-            needsReview.push(item);
-            continue;
-          }
+          continue;
+        }
+        // Avis incertain, ou première passe sans réponse : seconde vérification.
+        const normalized = normalizeAiResult(result);
+        if (normalized) {
           item.primaryDecision = normalized;
           item.aiConfidence = normalized.confidence;
           item.aiExplanation = normalized.explanation;
-          // Les seuils propres à la catégorie sont désormais stricts.
-          // Tout cas sous le seuil passe à la seconde vérification.
-          needsReview.push(item);
         }
+        needsReview.push(item);
       }
 
       emitRoom(room);
 
       if (needsReview.length) {
-        const reviewResults = await validateInBatches(needsReview, letter, { review: true });
+        const { results: reviewResults } = await validateInBatches(needsReview, letter, { review: true, deadline });
         if (validation.status === "complete") return;
         const reviewById = new Map(reviewResults.map(result => [result.id, result]));
 
         for (const item of needsReview) {
-          const rawReview = reviewById.get(item.id);
+          const rawReview = reviewById.get(item.id) || null;
           const review = normalizeAiResult(rawReview);
           const primary = item.primaryDecision || null;
-          const type = categoryRule(item.category).type;
-          if (!review) throw new OpenAIRequestError("Résultat de seconde vérification invalide", { code: "invalid_review", retryable: true });
+          const finalVerdict = validationEngine.combineDecisions({
+            type: categoryRule(item.category).type,
+            primary,
+            review
+          });
 
-          const reviewValidThreshold = type === "subjective" ? 80 : type === "lexical" ? 92 : 90;
-          const reviewInvalidThreshold = type === "subjective" ? 76 : 80;
-          let finalVerdict = "uncertain";
-          if (review.verdict === "valid" && review.confidence >= reviewValidThreshold) {
-            if (!(primary?.verdict === "invalid" && primary.confidence >= 85 && type !== "subjective")) finalVerdict = "valid";
-          } else if (review.verdict === "invalid" && review.confidence >= reviewInvalidThreshold) {
-            finalVerdict = "invalid";
+          // La décision s'appuie sur l'avis le plus récent disponible.
+          const basis = rawReview || (primary ? {
+            verdict: primary.verdict,
+            confidence: primary.confidence,
+            reason_code: primary.reasonCode,
+            canonical_answer: primary.canonicalAnswer,
+            correction: primary.correction
+          } : null);
+
+          if (basis) {
+            applyAiDecision(item, { ...basis, verdict: finalVerdict }, letter, review ? "ai_review" : "ai_primary");
           }
-
-          applyAiDecision(item, { ...rawReview, verdict: finalVerdict }, letter, "ai_review");
-          if (finalVerdict === "uncertain") item.reason = "review_unresolved";
+          if (finalVerdict === "uncertain") {
+            item.status = "pending";
+            item.reason = review || primary ? "review_unresolved" : "ai_unavailable";
+          }
           delete item.primaryDecision;
         }
       }

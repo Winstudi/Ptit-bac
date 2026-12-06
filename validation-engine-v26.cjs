@@ -115,7 +115,61 @@ function markPendingUnverified(
   return changed;
 }
 
+// Seuils de la seconde vérification, et décision finale combinant les deux
+// passes. Avant 1.49.1, la seconde passe devait atteindre 90 % de confiance
+// seule : avec un petit modèle, beaucoup de réponses évidentes finissaient
+// « non vérifiées ». Désormais, deux avis concordants suffisent, et si la
+// seconde passe échoue (délai), la première passe tranche quand elle est nette.
+const REVIEW_THRESHOLDS = Object.freeze({
+  subjective: Object.freeze({ valid: 72, invalid: 72 }),
+  factual: Object.freeze({ valid: 80, invalid: 75 }),
+  lexical: Object.freeze({ valid: 85, invalid: 75 })
+});
+const AGREEMENT_MIN = 65;
+const PRIMARY_ONLY_MIN = Object.freeze({ subjective: 70, factual: 74, lexical: 80 });
+
+function verdictOf(decision) {
+  if (!decision || !["valid", "invalid", "uncertain"].includes(decision.verdict)) return null;
+  return {
+    verdict: decision.verdict,
+    confidence: Math.max(0, Math.min(100, Math.round(Number(decision.confidence) || 0)))
+  };
+}
+
+/**
+ * Verdict final « valid », « invalid » ou « uncertain » (→ non vérifiée).
+ * primary : avis de la 1re passe (peut être absent si elle a échoué).
+ * review : avis de la 2de passe (absent si elle a échoué ou n'a pas eu lieu).
+ */
+function combineDecisions({ type = "factual", primary = null, review = null } = {}) {
+  const kind = REVIEW_THRESHOLDS[type] ? type : "factual";
+  const limits = REVIEW_THRESHOLDS[kind];
+  const first = verdictOf(primary);
+  const second = verdictOf(review);
+
+  if (second) {
+    if (second.verdict === "valid") {
+      const strongVeto = first?.verdict === "invalid" && first.confidence >= 85 && kind !== "subjective";
+      if (!strongVeto && second.confidence >= limits.valid) return "valid";
+      if (first?.verdict === "valid" && first.confidence >= AGREEMENT_MIN && second.confidence >= AGREEMENT_MIN) return "valid";
+    }
+    if (second.verdict === "invalid") {
+      if (second.confidence >= limits.invalid) return "invalid";
+      if (first?.verdict === "invalid" && first.confidence >= 60 && second.confidence >= 60) return "invalid";
+    }
+    return "uncertain";
+  }
+
+  // Pas de seconde passe exploitable : la première tranche si elle est nette.
+  if (first && first.verdict !== "uncertain" && first.confidence >= PRIMARY_ONLY_MIN[kind]) {
+    return first.verdict;
+  }
+  return "uncertain";
+}
+
 module.exports = Object.freeze({
+  REVIEW_THRESHOLDS,
+  combineDecisions,
   REASON_CODES,
   decisionThresholds,
   validationSchema,

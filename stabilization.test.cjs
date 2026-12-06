@@ -55,3 +55,13 @@ test("une suppression de salon attend les snapshots en vol et le flush attend to
   await flush;
   assert.deepEqual(writes, ["old", "new", "delete"]);
 });
+
+test("une erreur dans un gestionnaire Socket.IO ne fait pas tomber le serveur", () => {
+  const server = require("node:fs").readFileSync(require("node:path").join(__dirname, "server.js"), "utf8");
+  const safety = server.indexOf("socket.on = (event, handler) =>");
+  const firstHook = server.indexOf('require("./friends-hook.js")');
+  const firstFeature = server.indexOf('io.on("connection"', safety + 1);
+  assert.ok(safety > 0, "filet de sécurité absent");
+  assert.ok(safety < firstHook && safety < firstFeature, "le filet doit être enregistré avant les modules");
+  assert.match(server, /process\.on\("unhandledRejection"/);
+});

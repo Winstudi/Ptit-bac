@@ -159,3 +159,49 @@ test("le serveur utilise le moteur v2.7 et ses réglages", () => {
   assert.match(server, /markPendingUnverified/);
   assert.doesNotMatch(server, /neutralCategories\.has\(category\)/);
 });
+
+test("deux avis concordants suffisent à valider une réponse évidente", () => {
+  const combine = engine.combineDecisions;
+  // Avant 1.49.1 : 78 % puis 75 % finissait « non vérifiée ».
+  assert.equal(combine({ type:"factual", primary:{ verdict:"valid", confidence:78 }, review:{ verdict:"valid", confidence:75 } }), "valid");
+  assert.equal(combine({ type:"factual", primary:{ verdict:"invalid", confidence:70 }, review:{ verdict:"invalid", confidence:65 } }), "invalid");
+  assert.equal(combine({ type:"factual", review:{ verdict:"valid", confidence:82 } }), "valid");
+});
+
+test("un refus très net de la première passe bloque une validation isolée", () => {
+  const combine = engine.combineDecisions;
+  assert.equal(combine({ type:"factual", primary:{ verdict:"invalid", confidence:92 }, review:{ verdict:"valid", confidence:84 } }), "uncertain");
+  assert.equal(combine({ type:"subjective", primary:{ verdict:"invalid", confidence:92 }, review:{ verdict:"valid", confidence:84 } }), "valid");
+});
+
+test("si la seconde passe échoue, une première passe nette tranche", () => {
+  const combine = engine.combineDecisions;
+  assert.equal(combine({ type:"factual", primary:{ verdict:"valid", confidence:76 } }), "valid");
+  assert.equal(combine({ type:"factual", primary:{ verdict:"valid", confidence:60 } }), "uncertain");
+  assert.equal(combine({ type:"lexical", primary:{ verdict:"valid", confidence:76 } }), "uncertain");
+  assert.equal(combine({}), "uncertain");
+  assert.equal(combine({ type:"factual", primary:{ verdict:"uncertain", confidence:99 }, review:{ verdict:"uncertain", confidence:99 } }), "uncertain");
+});
+
+test("le lexique valide instantanément les réponses courantes, jamais les inventées", () => {
+  const { lexiconDecision } = require("./answer-lexicon.cjs");
+  for (const [category, answer] of [
+    ["Animal", "Éléphants"], ["Animal", "chevaux"], ["Lieu", "Côte d’Ivoire"], ["Couleur", "bleu-marine"],
+    ["Prénom", "KILLIAN"], ["Mythes", "zeus"], ["Métier", "boulangère"], ["Animal marin", "Dauphin"]
+  ]) {
+    assert.equal(lexiconDecision(category, answer)?.status, "valid", `${category} / ${answer}`);
+  }
+  for (const [category, answer] of [
+    ["Animal", "Atest"], ["Couleur", "Lion"], ["Prénom", "Table"], ["Objet", "Lion"], ["Animal", ""]
+  ]) {
+    assert.equal(lexiconDecision(category, answer), null, `${category} / ${answer}`);
+  }
+});
+
+test("le serveur consulte le lexique avant l'IA et tolère l'échec d'un lot", () => {
+  const server = read("server.js");
+  assert.match(server, /require\("\.\/answer-lexicon\.cjs"\)/);
+  const automatic = server.slice(server.indexOf("async function runAutomaticValidation"));
+  assert.ok(automatic.indexOf("lexiconDecision(") < automatic.indexOf("validateInBatches("));
+  assert.match(server, /return \{ results, failedIds \};/);
+});

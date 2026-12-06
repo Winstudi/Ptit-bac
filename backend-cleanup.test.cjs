@@ -103,8 +103,8 @@ test("une panne IA ne transforme plus les réponses non vérifiées en réponses
 
 test("une réponse encore incertaine après seconde vérification reste neutre", () => {
   const server = source("server.js");
-  assert.match(server, /let finalVerdict = "uncertain"/);
-  assert.match(server, /if \(finalVerdict === "uncertain"\) item\.reason = "review_unresolved"/);
+  assert.match(server, /validationEngine\.combineDecisions\(/);
+  assert.match(server, /if \(finalVerdict === "uncertain"\) \{/);
 
   const automatic = server.match(
     /async function runAutomaticValidation\([\s\S]*?\n\}\n\n\nasync function reviewReportedAnswer/
