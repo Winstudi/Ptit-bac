@@ -167,8 +167,33 @@ function ensureDatabaseSchema() {
   return migrationPromise;
 }
 
+/**
+ * Conseil lisible quand la base est injoignable. Cas fréquent : l'adresse
+ * « Direct connection » de Supabase (db.<ref>.supabase.co) n'existe qu'en
+ * IPv6, que Render ne sait pas joindre. Il faut l'adresse « Session pooler ».
+ */
+function connectionHint(err, url = DATABASE_URL) {
+  const code = String(err?.code || "");
+  const message = String(err?.message || "");
+  let host = "";
+  try { host = new URL(url).hostname; } catch {}
+
+  const ipv6Unreachable =
+    /ENETUNREACH|EHOSTUNREACH/.test(code + message) && /\b[0-9a-f]{1,4}(?::[0-9a-f]{0,4}){4,}/i.test(message);
+
+  if (/^db\.[a-z0-9]+\.supabase\.co$/i.test(host)) {
+    return "DATABASE_URL utilise la connexion directe Supabase (IPv6), injoignable depuis Render. " +
+      "Dans Supabase > Connect, prends l'adresse « Session pooler » (…pooler.supabase.com:5432, utilisateur postgres.<projet>).";
+  }
+  if (ipv6Unreachable) {
+    return "La base n'est joignable qu'en IPv6 : utiliser une adresse IPv4 (pooler) dans DATABASE_URL.";
+  }
+  return "";
+}
+
 module.exports = {
   DATABASE_URL,
+  connectionHint,
   POOL_MAX,
   hasDatabase,
   getPool,

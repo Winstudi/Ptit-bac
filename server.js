@@ -5,7 +5,7 @@ const path = require("path");
 const crypto = require("crypto");
 const fs = require("fs");
 const { Server } = require("socket.io");
-const { getPool: getDbPool, ensureDatabaseSchema } = require("./db.js");
+const { getPool: getDbPool, ensureDatabaseSchema, connectionHint } = require("./db.js");
 const { normalizeFrameId } = require("./frame-sync-server.js");
 const { isEconomyMode, isPublicRoomDiscoverable } = require("./room-mode-rules.js");
 const { createInventoryService, normalizeAvatarId } = require("./inventory-service.js");
@@ -40,6 +40,10 @@ const SOCKET_CORS_ORIGIN = String(process.env.SOCKET_CORS_ORIGIN || "").trim();
 const io = new Server(server, SOCKET_CORS_ORIGIN
   ? { cors: { origin: SOCKET_CORS_ORIGIN.split(",").map(v => v.trim()).filter(Boolean) } }
   : {});
+
+// Chaque module (amis, chat, admin, coffres…) ajoute son propre écouteur
+// « connection » : ce nombre est normal, ce n'est pas une fuite mémoire.
+io.of("/").setMaxListeners(30);
 
 // Validate application packets before any feature handler receives them.
 io.use((socket, next) => {
@@ -431,8 +435,9 @@ async function initWalletPersistence() {
   } catch (err) {
     if (IS_RENDER) {
       walletStorageMode = "unavailable";
+      const hint = connectionHint(err);
       throw new Error(
-        `PostgreSQL requis sur Render: ${err.message}`
+        `PostgreSQL requis sur Render: ${err.message}${hint ? `\n→ ${hint}` : ""}`
       );
     }
 
