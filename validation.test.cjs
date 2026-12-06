@@ -147,17 +147,31 @@ test("la migration du cache de validation est centralisée et idempotente", () =
   assert.match(migrations, /CREATE INDEX IF NOT EXISTS ptitbac_validation_cache_engine_updated_idx/);
 });
 
-test("le serveur utilise le moteur v2.7 et ses réglages", () => {
+test("le serveur utilise le moteur v3 (verdict tranché, correction souple)", () => {
   const server = read("server.js");
   assert.match(server, /require\("\.\/validation-engine-v26\.cjs"\)/);
   assert.match(server, /require\("\.\/validation-cache-v25\.cjs"\)/);
-  assert.match(server, /VALIDATION_ENGINE_VERSION = "v2\.7\.0"/);
+  assert.match(server, /VALIDATION_ENGINE_VERSION = "v3\.0\.0"/);
   assert.match(server, /DEFAULT_VALIDATION_MODEL = "gpt-5\.6-luna"/);
-  assert.match(server, /effort: review \? "low" : "none"/);
-  assert.match(server, /AUTO_VALIDATION_TIMEOUT_MS\) \|\| 11000/);
+  assert.match(server, /Tu dois TRANCHER/);
+  assert.match(server, /En cas de doute réel sur une réponse plausible, accepte-la/);
   assert.match(server, /AUTO_VALIDATION_HARD_LIMIT_MS\) \|\| 30000/);
-  assert.match(server, /markPendingUnverified/);
   assert.doesNotMatch(server, /neutralCategories\.has\(category\)/);
+});
+
+test("sans avis de l'IA : bénéfice du doute pour un vrai mot, refus du charabia", () => {
+  const items = [
+    { status:"pending", answer:"Lion" },
+    { status:"pending", answer:"Schtroumpf" },
+    { status:"pending", answer:"qsdfgh" },
+    { status:"pending", answer:"zzzz" },
+    { status:"valid", answer:"Chat", reason:"recognized" }
+  ];
+  assert.equal(engine.resolvePendingWithoutAi(items), 4);
+  assert.deepEqual(items.map(item => item.status), ["valid", "valid", "invalid", "invalid", "valid"]);
+  assert.equal(items[0].reason, "benefit_of_doubt");
+  assert.equal(items[4].reason, "recognized");
+  assert.ok(items.every(item => item.status !== "unverified" && item.status !== "pending"));
 });
 
 test("deux avis concordants suffisent à valider une réponse évidente", () => {

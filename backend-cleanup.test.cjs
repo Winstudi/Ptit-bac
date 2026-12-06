@@ -71,48 +71,33 @@ test("les salons configurables utilisent uniquement 6, 8 ou 10 catégories et ju
   );
 });
 
-test("une panne IA ne transforme plus les réponses non vérifiées en réponses fausses", () => {
+test("v3 : une panne IA ne laisse jamais de réponse « non vérifiée »", () => {
   const server = source("server.js");
   const fallback = server.match(
     /function completeValidationFallback\([\s\S]*?\n\}\n\nasync function runAutomaticValidation/
   )?.[0] || "";
-
-  assert.match(fallback, /validationEngine\.markPendingUnverified\(validation\.items/);
-  assert.match(fallback, /validation\.neutralCategories = \[\]/);
-  assert.doesNotMatch(fallback, /item\.status = "invalid"/);
-
-  const finalize = server.match(
-    /function finalizeRound\(room\) \{([\s\S]*?)\n\}\n\nfunction endRound/
-  )?.[1] || "";
-  assert.doesNotMatch(finalize, /neutralCategories\.has\(category\)/);
-  assert.match(finalize, /item\?\.status === "valid"/);
-
-  const results = server.match(
-    /function buildRoundResults\(room\) \{([\s\S]*?)\n\}\n\nfunction finalizeRound/
-  )?.[1] || "";
-  assert.match(results, /source\.status === "unverified"/);
-  assert.match(results, /reportable: status === "invalid"/);
-
-  const scoreboard = source("scoreboard-screen-v1.js");
-  assert.match(scoreboard, /r\.status==="unverified"\?"unverified"/);
-  assert.match(scoreboard, /status==="unverified"\?"empty":status/);
-  assert.match(scoreboard, /unverified:"\?"/);
-  assert.match(scoreboard, /unverified:"Non vérifiée"/);
-  assert.match(scoreboard, /\? Non vérifiée/);
-});
-
-test("une réponse encore incertaine après seconde vérification reste neutre", () => {
-  const server = source("server.js");
-  assert.match(server, /validationEngine\.combineDecisions\(/);
-  assert.match(server, /if \(finalVerdict === "uncertain"\) \{/);
+  assert.match(fallback, /validationEngine\.resolvePendingWithoutAi\(validation\.items/);
+  assert.doesNotMatch(fallback, /markPendingUnverified/);
 
   const automatic = server.match(
     /async function runAutomaticValidation\([\s\S]*?\n\}\n\n\nasync function reviewReportedAnswer/
   )?.[0] || "";
-  assert.match(automatic, /validationEngine\.markPendingUnverified\(validation\.items/);
-  assert.match(automatic, /code:"review_unresolved"/);
-  assert.match(automatic, /validation\.neutralCategories = \[\]/);
+  assert.match(automatic, /while \(pending\.length && Date\.now\(\) < deadline/);
+  assert.match(automatic, /isPermanentAiFailure\(\)/);
+  assert.match(automatic, /validationEngine\.resolvePendingWithoutAi\(validation\.items/);
+  assert.doesNotMatch(automatic, /markPendingUnverified/);
   assert.match(automatic, /if \(validation\.status === "complete"\) return;/);
+
+  const finalize = server.match(
+    /function finalizeRound\(room\) \{([\s\S]*?)\n\}\n\nfunction endRound/
+  )?.[1] || "";
+  assert.match(finalize, /item\?\.status === "valid"/);
+});
+
+test("v3 : l'IA doit trancher, sans verdict « incertain »", () => {
+  const engine = require("./validation-engine-v26.cjs");
+  const verdict = engine.validationSchema("x").schema.properties.results.items.properties.verdict;
+  assert.deepEqual(verdict.enum, ["valid", "invalid"]);
 });
 
 test("une nouvelle partie libère automatiquement l’ancien salon du même profil", () => {
@@ -156,6 +141,6 @@ test("la source démarre directement sans patcher runtime", () => {
   assert.equal(pkg.scripts.prestart, undefined);
   assert.equal(pkg.scripts.pretest, undefined);
   assert.equal(pkg.scripts.predev, undefined);
-  assert.match(server, /VALIDATION_ENGINE_VERSION = "v2\.7\.0"/);
+  assert.match(server, /VALIDATION_ENGINE_VERSION = "v3\.0\.0"/);
   assert.match(server, /OPENAI_BOT_MODEL = configuredBotModel/);
 });

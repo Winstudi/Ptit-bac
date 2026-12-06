@@ -41,7 +41,7 @@ test("la validation possède un délai maximal et un fallback", () => {
   assert.match(server, /AUTO_VALIDATION_HARD_LIMIT_MS/);
   assert.match(server, /completeValidationFallback/);
   assert.match(server, /validation_timeout/);
-  assert.match(server, /Validation IA trop lente ou indisponible/);
+  assert.match(server, /resolvePendingWithoutAi/);
 });
 
 test("la fin de partie distribue XP et trophées via un événement idempotent", () => {

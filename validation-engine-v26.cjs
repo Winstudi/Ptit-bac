@@ -33,7 +33,7 @@ function validationSchema(name) {
             additionalProperties: false,
             properties: {
               id: { type: "string" },
-              verdict: { type: "string", enum: ["valid", "invalid", "uncertain"] },
+              verdict: { type: "string", enum: ["valid", "invalid"] },
               confidence: { type: "integer", minimum: 0, maximum: 100 },
               reason_code: { type: "string", enum: [...REASON_CODES] },
               canonical_answer: { type: "string" },
@@ -167,7 +167,58 @@ function combineDecisions({ type = "factual", primary = null, review = null } = 
   return "uncertain";
 }
 
+// ---------------------------------------------------------------------------
+// v3 (1.50.0) : plus jamais « non vérifiée ». Si l'IA n'a pas pu trancher
+// une réponse dans le temps imparti, on applique le bénéfice du doute aux
+// réponses qui ressemblent à de vrais mots, et on refuse le charabia.
+
+const KEYBOARD_MASH = /(azer|zert|qsdf|sdfg|dfgh|fghj|ghjk|hjkl|wxcv|xcvb|qwer|wert|asdf|zxcv|uiop|yuio)/;
+
+function plainLetters(answer) {
+  return String(answer || "")
+    .toLocaleLowerCase("fr")
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .replace(/[^a-z]/g, "");
+}
+
+/** Vrai si la réponse a l'allure d'un vrai mot (sans garantir qu'il existe). */
+function looksLikeRealWord(answer) {
+  const raw = String(answer || "").trim();
+  const letters = plainLetters(raw);
+  if (letters.length < 2 || raw.length > 60) return false;
+  if (!/[aeiouy]/.test(letters)) return false;
+  if (/(.)\1\1/.test(letters)) return false;
+  if (/[bcdfghjklmnpqrstvwxz]{5,}/.test(letters) && !/sch/.test(letters)) return false;
+  if (KEYBOARD_MASH.test(letters)) return false;
+  const visible = raw.replace(/\s/g, "");
+  return letters.length / Math.max(1, visible.length) >= 0.6;
+}
+
+/**
+ * Tranche toutes les réponses encore « pending » sans IA.
+ * Renvoie le nombre de réponses décidées.
+ */
+function resolvePendingWithoutAi(items, { code = "ai_unavailable" } = {}) {
+  let changed = 0;
+  for (const item of items || []) {
+    if (!item || item.status !== "pending") continue;
+    const plausible = looksLikeRealWord(item.answer);
+    item.status = plausible ? "valid" : "invalid";
+    item.reason = plausible ? "benefit_of_doubt" : "unknown_or_invented";
+    item.validationSource = "fallback";
+    item.fallbackCode = String(code || "ai_unavailable").slice(0, 80);
+    item.aiConfidence = 0;
+    item.correction = "";
+    delete item.primaryDecision;
+    changed += 1;
+  }
+  return changed;
+}
+
 module.exports = Object.freeze({
+  looksLikeRealWord,
+  resolvePendingWithoutAi,
   REVIEW_THRESHOLDS,
   combineDecisions,
   REASON_CODES,

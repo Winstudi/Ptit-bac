@@ -281,8 +281,8 @@ function checkDeploymentReliability() {
     "DATABASE_URL est obligatoire sur Render",
     "Démarrage P'tit Bac refusé",
     "startApplication()",
-    'VALIDATION_ENGINE_VERSION = "v2.7.0"',
-    'SOURCE_RELEASE = "1.49.1-stable"'
+    'VALIDATION_ENGINE_VERSION = "v3.0.0"',
+    'SOURCE_RELEASE = "1.50.0-stable"'
   ]) {
     if (!server.includes(marker)) {
       fail(`fiabilité déploiement absente de server.js: ${marker}`);
