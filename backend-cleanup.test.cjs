@@ -5,8 +5,10 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const source = name =>
-  fs.readFileSync(path.join(__dirname, name), "utf8");
+const { section } = require("./source-sections.cjs");
+
+// Lit un fichier, ou la section d’un ancien module regroupé (salons.js, partie.js…).
+const source = name => section(name);
 
 test("l’ancien admin pièces a complètement disparu", () => {
   for (const name of ["server.js","app.js"]) {
@@ -145,16 +147,15 @@ test("une nouvelle partie libère automatiquement l’ancien salon du même prof
 });
 
 
-test("la source 1.48 démarre directement sans patcher runtime", () => {
+test("la source démarre directement sans patcher runtime", () => {
   const pkg = JSON.parse(source("package.json"));
   const server = source("server.js");
 
-  assert.equal(pkg.version, "1.48.0");
+  assert.match(server, new RegExp(`SOURCE_RELEASE = "${pkg.version.replace(/\./g, "\\.")}-stable"`));
   assert.equal(pkg.scripts.start, "node server.js");
   assert.equal(pkg.scripts.prestart, undefined);
   assert.equal(pkg.scripts.pretest, undefined);
   assert.equal(pkg.scripts.predev, undefined);
-  assert.match(server, /SOURCE_RELEASE = "1\.48\.0-stable"/);
   assert.match(server, /VALIDATION_ENGINE_VERSION = "v2\.7\.0"/);
   assert.match(server, /OPENAI_BOT_MODEL = configuredBotModel/);
 });

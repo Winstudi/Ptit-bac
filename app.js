@@ -1,4 +1,4 @@
-const CLIENT_BUILD = "1.48.0";
+const CLIENT_BUILD = "1.49.0";
 const socket = io({ auth: callback => callback({ sessionToken:localStorage.getItem("ptitbac_account_session") || "" }) });
 const app = document.getElementById("app");
 const toastEl = document.getElementById("toast");
@@ -422,7 +422,9 @@ function render() {
     case "validation": return renderValidation();
     case "scoreboard": return renderScoreboard();
     case "finished": return renderFinished();
-    default: return renderHome();
+    // Phase inconnue (client plus ancien que le serveur) : ne pas renvoyer vers
+    // renderHome(), qui rappelle render() tant qu'un état existe (boucle infinie).
+    default: return setScreen('<main class="screen center-screen"><p role="status">Chargement de la partie…</p></main>');
   }
 }
 

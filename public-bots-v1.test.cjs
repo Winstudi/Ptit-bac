@@ -3,10 +3,9 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const engine = require("./public-bot-engine-v1.cjs");
-const {
-  patchRoomModeSource,
-  patchProgressionSource
-} = require("./apply-public-bots-v1.cjs");
+const { isPublicRoomDiscoverable } = require("./room-mode-rules.js");
+const fs = require("node:fs");
+const path = require("node:path");
 
 test("les bots matchmaking sont identifiés uniquement côté serveur", () => {
   assert.equal(engine.isMatchmakingBot({ isBot:true, botKind:"matchmaking" }), true);
@@ -58,56 +57,21 @@ test("un bot n'est ajouté qu'à un lobby public/rapide réellement vide d'adver
 });
 
 test("les salons publics restent découvrables avec un bot matchmaking mais pas un bot test", () => {
-  const source = `"use strict";
-function isPublicRoomDiscoverable(room, now = Date.now()) {
-  if (!room || normalizeRoomMode(room.mode) !== "public") return false;
-  if (room.phase !== "lobby" || room.economyStartPending) return false;
-  if (!Array.isArray(room.players) || room.players.length < 1 || room.players.length >= 6) return false;
-  if (room.players.some(player => player?.isBot)) return false;
-  if (!room.players.some(player => player?.isHost && !player?.isBot && player?.connected)) return false;
-  if (Number(room.ptbCountdownUntil || 0) > Number(now || Date.now())) return false;
-  return true;
-}`;
-  const result = patchRoomModeSource(source);
-  assert.equal(result.changed, true);
-  assert.match(result.source, /botKind !== "matchmaking"/);
+  const room = bot => ({
+    mode:"public",
+    phase:"lobby",
+    economyStartPending:false,
+    players:[
+      { id:"h", isHost:true, isBot:false, connected:true },
+      bot
+    ]
+  });
+  assert.equal(isPublicRoomDiscoverable(room({ id:"b", isBot:true, botKind:"matchmaking", connected:true })), true);
+  assert.equal(isPublicRoomDiscoverable(room({ id:"b", isBot:true, botKind:"test", connected:true })), false);
 });
 
 test("la progression matchmaking garde le XP humain et protège les récompenses", () => {
-  const source = `
-function calculateRoomXp(room) {
-  const results = {};
-  if (!Array.isArray(room.players) || room.players.some(player => player?.isBot)) return results;
-
-  const humans = room.players.filter(player => !player?.isBot && player?.walletToken);
-  if (humans.length < 2) return results;
-
-  const paid = new Set(room.paidPlayerIds || []);
-  const ranks = rankingForPlayers(humans);
-  const completedRounds = 1;
-
-  for (const player of humans) {
-    if (!paid.has(player.id)) continue;
-    const rank = ranks[player.id] || 0;
-    // E3: l’XP récompense les réponses réellement validées,
-    const validAnswers = 6;
-    const xp =
-      completedRounds * ROUND_XP +
-      validAnswers * VALID_ANSWER_XP +
-      (RANK_BONUS[rank] || 0);
-    results[player.id] = {
-      xp,
-      trophies: TROPHY_REWARDS[rank] ?? TROPHY_REWARDS.default,
-      rank
-    };
-  }
-  return results;
-}
-`;
-  const result = patchProgressionSource(source);
-  assert.equal(result.changed, true);
-  assert.match(result.source, /rankingForAllParticipants/);
-  assert.match(result.source, /botKind === "matchmaking"/);
-  assert.match(result.source, /competitiveHumanRewards/);
-  assert.match(result.source, /trophies: competitiveHumanRewards/);
+  const source = fs.readFileSync(path.join(__dirname, "progression-service.js"), "utf8");
+  assert.match(source, /rankingForAllParticipants/);
+  assert.match(source, /botKind === "matchmaking"/);
 });

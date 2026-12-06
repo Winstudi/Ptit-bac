@@ -1,30 +1,85 @@
 # P'tit Bac
 
-Jeu de Petit Bac multijoueur, pensé pour mobile. Serveur Node.js 22 avec Express et Socket.IO ; PostgreSQL conserve les comptes, les salons et la progression.
+Jeu de Petit Bac multijoueur pensé pour mobile : salons privés, publics et
+parties rapides, roue des lettres, correction automatique des réponses,
+profils, amis, chat, quêtes, boutique et coffres de récompenses.
+
+Serveur Node.js 22 (Express + Socket.IO). Les comptes, salons et la
+progression sont stockés dans PostgreSQL (Supabase, via `DATABASE_URL`).
 
 ## Lancer le projet
 
-1. Installer les dépendances avec `npm ci`.
-2. Configurer `DATABASE_URL` pour le déploiement sur Render.
-3. Lancer `npm start` ; la route `/health` indique l'état du serveur.
+```bash
+npm ci
+npm test          # tests automatiques
+npm run check     # vérification des sources et des fichiers publics
+npm start         # http://localhost:3000 — /health donne l'état du serveur
+```
 
-`npm test` exécute les tests automatiques. `npm run check` vérifie les sources et les fichiers publics. Le build Render est défini dans `render.yaml` et génère les bundles frontend avec `cleanup-frontend-build.cjs`.
+Sans `DATABASE_URL`, le serveur démarre en mode local (fichiers JSON) pour le
+développement. Sur Render, il refuse de démarrer sans base de données.
 
-## Repères dans le code
+## Déploiement (Render)
 
-- `server.js` : serveur HTTP, connexion temps réel et déroulement des parties.
-- `db.js`, `db-migrations.js` : connexion et schéma PostgreSQL.
-- `quick-match-v2.js`, `game-loop-rules.js`, `room-mode-rules.js` : recherche et règles de partie.
-- `account-auth.js`, `socket-security.js` : comptes et contrôle des messages temps réel.
-- `*-service.js`, `*-hook.js` : fonctions serveur spécialisées.
-- `index.html`, `app.js`, `mobile-runtime.js` : structure et noyau client.
-- `salons.js` et `salons.css` : salons privé, public et rapide.
-- `partie.js` et `partie.css` : catégories, roue, réponses, attente et résultats.
-- `amis.js` et `amis.css` : amis et chat ; `profil.css` : styles du profil.
-- `frontend-assets.cjs`, `public-files.json` : ordre de chargement et fichiers accessibles au navigateur.
+`render.yaml` enchaîne : `npm ci`, tests, vérifications, génération des
+bundles frontend (`cleanup-frontend-build.cjs`), vérification de production,
+puis conversion WebP des images (`optimize-assets.cjs`, facultative).
 
-## Configuration
+Variables d'environnement du service (jamais dans le dépôt) : `DATABASE_URL`,
+clés de correction automatique (`OPENAI_API_KEY`…), éventuellement
+`PTITBAC_ADMIN_USER_ID` et `PTITBAC_DB_CA`.
 
-`DATABASE_URL` est nécessaire sur Render. Les autres paramètres, comme les clés de validation automatique, sont des variables d'environnement du service et ne doivent pas être ajoutés au dépôt. Le serveur peut utiliser un comportement de secours quand le service de validation externe est indisponible.
+## Organisation du code
 
-La version actuelle est `1.48.0`. Les tests automatisés ne remplacent pas un essai multijoueur sur le site déployé.
+### Client (navigateur)
+
+| Fichier | Rôle |
+| --- | --- |
+| `index.html` | Page unique : liste des feuilles de style et des scripts, dans l'ordre. |
+| `mobile-runtime.js`, `app.js` | Noyau client : socket, session, rendu des écrans, événements partagés `ptitbac:screen-rendered` et `ptitbac:dom-updated`. |
+| `salons.js` / `salons.css` | Salons privé, public et rapide, choix des catégories, compte à rebours. |
+| `partie.js` / `partie.css` | Une partie : roue des lettres, réponses, attente, validation, résultats, en-têtes. |
+| `amis.js` / `amis.css` | Amis et chat. |
+| `profil.css`, `profile-module-v1.js` | Profil. |
+| `ui-runtime-v1.js` | Habillage des salons (bouton « Prêt » de la partie rapide, réglages, cartes joueurs) et état admin. |
+| `bandeaux.css` | Bandeaux supérieurs et finitions des écrans. Doit rester la dernière feuille. |
+| autres `*-client.js`, `*-v1.js`, `*.css` | Accueil, boutique, quêtes, inventaire, coffres, admin, messagerie. |
+
+Les fichiers regroupés (`salons.js`, `partie.js`…) gardent un en-tête
+`/* ==== nom ==== */` par ancien module. `source-sections.cjs` permet aux tests
+de retrouver chaque section.
+
+**L'ordre des fichiers dans `index.html` compte** (cascade CSS, ordre
+d'exécution). En production, `cleanup-frontend-build.cjs` les regroupe en six
+bundles décrits dans `frontend-assets.cjs` ; tout nouveau fichier doit y être
+ajouté, ainsi que dans `public-files.json` (seuls les fichiers listés sont
+téléchargeables).
+
+Pour réagir aux changements d'écran, écouter `ptitbac:screen-rendered` /
+`ptitbac:dom-updated` plutôt que créer un nouveau `MutationObserver`.
+
+### Serveur
+
+| Fichier | Rôle |
+| --- | --- |
+| `server.js` | HTTP, Socket.IO et déroulement des parties. |
+| `static-assets.js` | Fichiers publics : compression Brotli/gzip et cache navigateur. |
+| `db.js`, `db-migrations.js` | Connexion et schéma PostgreSQL (toutes les migrations sont ici). |
+| `quick-match-v2.js`, `game-loop-rules.js`, `room-mode-rules.js` | Recherche de joueurs et règles de partie. |
+| `public-bot-engine-v1.cjs` | Bots des salons publics et rapides. |
+| `validation-engine-v26.cjs`, `validation-cache-v25.cjs` | Correction automatique des réponses et son cache. |
+| `account-auth.js`, `socket-security.js`, `session-access.js` | Comptes et contrôle des messages temps réel. |
+| `*-service.js`, `*-hook.js` | Portefeuille, inventaire, progression, quêtes, boutique, coffres, amis, chat, admin. |
+| `economy-config.js` | Valeurs de l'économie (pièces, vies, relances). |
+
+## Images et médias
+
+Les PNG du dépôt sont déjà à la bonne taille pour les écrans Retina (icônes
+320–384 px, cadres 640 px, coffres 768 px). Ajouter une nouvelle image à la
+taille réellement affichée (×3 au maximum), puis l'inscrire dans
+`optimize-assets.cjs` pour obtenir sa version WebP.
+
+## Version
+
+`1.49.0`. Les tests automatiques ne remplacent pas un essai multijoueur sur
+le site déployé.

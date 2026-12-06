@@ -6,7 +6,9 @@ const path = require("node:path");
 const test = require("node:test");
 
 const root = __dirname;
-const read = name => fs.readFileSync(path.join(root, name), "utf8");
+const { section, sections, OWNERS } = require("./source-sections.cjs");
+// Lit un fichier, ou la section d’un ancien module regroupé (salons.js, partie.js…).
+const read = name => section(name);
 const exists = name => fs.existsSync(path.join(root, name));
 
 test("le runtime mobile est chargé avant le noyau client", () => {
@@ -361,14 +363,14 @@ test("les choix du lobby privé restent limités à 6, 8, 10 catégories et 120 
 
 
 test("la phase round a un seul propriétaire et l'écran réponses n'écrase plus le renderer", () => {
-  const html = read("index.html");
+  const order = sections("partie.js").map(item => item.name);
   const answer = read("answer-screen-v1.js");
   const intro = read("round-intro-v1.js");
 
-  const answerOrder = html.indexOf('/answer-screen-v1.js');
-  const introOrder = html.indexOf('/round-intro-v1.js');
+  const answerOrder = order.indexOf("answer-screen-v1.js");
+  const introOrder = order.indexOf("round-intro-v1.js");
   assert.ok(answerOrder >= 0 && introOrder >= 0 && answerOrder < introOrder,
-    "answer-screen-v1.js doit charger avant round-intro-v1.js");
+    "answer-screen-v1.js doit précéder round-intro-v1.js dans partie.js");
 
   assert.match(answer, /window\.PtitBacAnswerScreen\s*=\s*Object\.freeze/);
   assert.doesNotMatch(answer, /originalRenderRound/);
@@ -457,4 +459,50 @@ test("aucun CSS de correctif tardif nommé fix ou patch n'est chargé en product
 
   assert.deepEqual(lateFixes, [],
     `les styles correctifs doivent être absorbés: ${lateFixes.join(", ")}`);
+});
+
+
+test("les modules regroupés remplacent les anciens fichiers séparés", () => {
+  const html = read("index.html");
+  const publicFiles = JSON.parse(read("public-files.json"));
+  const { BUNDLES } = require("./frontend-assets.cjs");
+  const assets = BUNDLES.flatMap(bundle => bundle.files);
+
+  for (const file of ["salons.js", "partie.js", "amis.js", "salons.css", "partie.css", "amis.css", "profil.css", "bandeaux.css"]) {
+    assert.equal(exists(file), true, `${file} doit exister`);
+    assert.match(html, new RegExp(`/${file.replace(".", "\\.")}\\?v=`), `${file} absent de index.html`);
+    assert.ok(publicFiles.includes(`/${file}`), `${file} absent de public-files.json`);
+    assert.equal(assets.filter(asset => asset === file).length, 1, `${file} doit être dans un seul bundle`);
+  }
+
+  for (const [legacy, owner] of Object.entries(OWNERS)) {
+    assert.equal(exists(legacy), false, `${legacy} est regroupé dans ${owner} et doit être supprimé`);
+    assert.doesNotMatch(html, new RegExp(`/${legacy.replace(".", "\\.")}`));
+    assert.ok(!publicFiles.includes(`/${legacy}`));
+    assert.doesNotThrow(() => section(legacy), `${legacy} introuvable dans ${owner}`);
+  }
+});
+
+test("index.html ne contient plus de script ni de style en ligne", () => {
+  const html = read("index.html");
+  assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)[^>]*>/);
+  assert.doesNotMatch(html, /<style\b/);
+  assert.ok(Buffer.byteLength(html) < 8 * 1024, "index.html doit rester léger");
+});
+
+test("les en-têtes de partie n'ont plus d'observateur individuel", () => {
+  const headers = sections("partie.js").find(item => item.name === "en-têtes des écrans de partie");
+  assert.ok(headers, "module des en-têtes absent de partie.js");
+  assert.doesNotMatch(headers.content, /new MutationObserver\s*\(/);
+  assert.match(headers.content, /ptitbac:dom-updated/);
+  assert.match(headers.content, /ptitbac:screen-rendered/);
+  assert.equal((read("partie.js").match(/new MutationObserver\s*\(/g) || []).length, 1,
+    "seul l'écran réponses garde un observateur (nettoyage du clavier mobile)");
+});
+
+test("une phase inconnue n'entraîne pas de boucle render() ↔ renderHome()", () => {
+  const app = read("app.js");
+  const body = app.match(/function render\(\) \{([\s\S]*?)\n\}/)?.[1] || "";
+  assert.match(body, /switch \(session\.state\.phase\)/);
+  assert.doesNotMatch(body, /default:\s*return renderHome\(\)/);
 });

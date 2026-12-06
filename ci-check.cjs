@@ -3,17 +3,18 @@
 const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
+const { OWNERS } = require("./source-sections.cjs");
 
 const root = __dirname;
 const production = process.argv.includes("--production");
 
 const BUILD_GENERATED_PUBLIC_FILES = Object.freeze({
-  "/ptb-category-avatar-patches.css": "cleanup-frontend-build.cjs",
-  "/ptb-ui-wheel-patches.css": "cleanup-frontend-build.cjs",
-  "/ptb-late-patches.css": "cleanup-frontend-build.cjs",
-  "/ptb-core-client.js": "cleanup-frontend-build.cjs",
-  "/ptb-ui-patches.js": "cleanup-frontend-build.cjs",
-  "/ptb-late-client.js": "cleanup-frontend-build.cjs"
+  "/ptb-base.css": "cleanup-frontend-build.cjs",
+  "/ptb-ecrans.css": "cleanup-frontend-build.cjs",
+  "/ptb-partie.css": "cleanup-frontend-build.cjs",
+  "/ptb-core.js": "cleanup-frontend-build.cjs",
+  "/ptb-interface.js": "cleanup-frontend-build.cjs",
+  "/ptb-partie.js": "cleanup-frontend-build.cjs"
 });
 
 const DYNAMIC_INDEX_PREFIXES = ["/socket.io/"];
@@ -37,7 +38,26 @@ const LEGACY_FILES = Object.freeze([
   "ui-fixes-v3.css",
   "ui-fixes-v3.js",
   "category-position-fix-v1.css",
-  "avatar-pages-fix-v1.js"
+  "avatar-pages-fix-v1.js",
+  // Modules regroupés en 1.49.0 dans salons.*, partie.*, amis.*, profil.css.
+  ...Object.keys(OWNERS),
+  // Scripts de migration ponctuels déjà appliqués.
+  "apply-admin-items.cjs",
+  "apply-admin-page-v2.cjs",
+  "apply-public-bots-v1.cjs",
+  "apply-stabilisation-1.49.cjs",
+  "apply-stabilisation-1.49-passe2.cjs",
+  "apply-validation-v23.cjs",
+  "apply-validation-v24.cjs",
+  "apply-validation-v25.cjs",
+  "apply-validation-v26.cjs",
+  "apply-validation-v27.cjs",
+  "stabilize-v148.cjs",
+  "validation-engine-v23.cjs",
+  "validation-engine-v24.cjs",
+  "game-economy.js",
+  "quick-match.js",
+  "friend-code-v2-hook.js"
 ]);
 
 function fail(message) {
@@ -83,7 +103,7 @@ function checkPackage() {
   }
 
   if (pkg?.scripts?.prestart || pkg?.scripts?.predev || pkg?.scripts?.pretest) {
-    fail("les patchers runtime ne doivent plus être exécutés en 1.48.0.");
+    fail("les patchers runtime ne doivent plus être exécutés.");
   }
   if (pkg?.scripts?.start !== "node server.js") {
     fail("npm start doit lancer directement server.js.");
@@ -262,7 +282,7 @@ function checkDeploymentReliability() {
     "Démarrage P'tit Bac refusé",
     "startApplication()",
     'VALIDATION_ENGINE_VERSION = "v2.7.0"',
-    'SOURCE_RELEASE = "1.48.0-stable"'
+    'SOURCE_RELEASE = "1.49.0-stable"'
   ]) {
     if (!server.includes(marker)) {
       fail(`fiabilité déploiement absente de server.js: ${marker}`);
@@ -299,8 +319,7 @@ function checkIntegratedBackend() {
     "friends-hook.js",
     "chat-hook.js",
     "admin-hook.js",
-    "player-report-hook.js",
-    "friend-code-v2-hook.js"
+    "player-report-hook.js"
   ];
 
   for (const name of sharedDbFiles) {
@@ -328,7 +347,9 @@ function checkIntegratedFrontend() {
   const observerModules = [
     "avatar-system-v1.js",
     "progression-client.js",
-    "salons.js"
+    "salons.js",
+    "amis.js",
+    "ui-runtime-v1.js"
   ];
 
   for (const name of observerModules) {
@@ -338,13 +359,13 @@ function checkIntegratedFrontend() {
   }
 
   if (wheel.includes("data:audio/wav;base64")) {
-    fail("letter-wheel-v1.js contient encore l'audio base64.");
+    fail("partie.js (roue des lettres) contient encore l'audio base64.");
   }
   if (wheel.includes("function ensureWheelFxStyles()")) {
-    fail("letter-wheel-v1.js contient encore l'ancien injecteur CSS.");
+    fail("partie.js (roue des lettres) contient encore l'ancien injecteur CSS.");
   }
   if (!wheel.includes('"/letter-wheel-spin.wav"')) {
-    fail("letter-wheel-v1.js n'utilise pas letter-wheel-spin.wav.");
+    fail("partie.js (roue des lettres) n'utilise pas letter-wheel-spin.wav.");
   }
 
   const wav = fs.readFileSync(path.join(root, "letter-wheel-spin.wav"));
@@ -392,7 +413,6 @@ function checkBackendArchitecture() {
     "player-report-hook.js",
     "inventory-service.js",
     "progression-service.js",
-    "friend-code-v2-hook.js",
     "quests-service.js",
     "shop-service.js",
     "reward-chests-service.js",

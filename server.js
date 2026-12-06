@@ -12,6 +12,7 @@ const { createInventoryService, normalizeAvatarId } = require("./inventory-servi
 const { createProgressionService } = require("./progression-service.js");
 const { createWalletAtomicService } = require("./wallet-atomic-service.js");
 const { installSocketSecurity } = require("./socket-security.js");
+const { createStaticAssets, cacheControlFor } = require("./static-assets.js");
 const {
   shouldRefundEntryOnLeave,
   isFinalScoreboard,
@@ -82,7 +83,7 @@ require("./reward-chests-hook.js")(io);
 
 const PORT = process.env.PORT || 3000;
 const BUILD_VERSION = require("./package.json").version;
-const SOURCE_RELEASE = "1.48.0-stable";
+const SOURCE_RELEASE = "1.49.0-stable";
 const IS_RENDER = String(process.env.RENDER || "").toLowerCase() === "true";
 const RENDER_GIT_COMMIT = String(process.env.RENDER_GIT_COMMIT || "").trim();
 const PROCESS_STARTED_AT = Date.now();
@@ -156,36 +157,10 @@ app.get("/health", async (req, res) => {
 // Only explicitly public files may be downloaded. Never expose server data.
 const PUBLIC_FILES = new Set(require("./public-files.json"));
 const OPTIMIZED_ASSET_DIR = path.join(__dirname, ".ptb-assets");
-const OPTIMIZED_PNG_ASSETS = new Set([
-  "/admin-crown.png",
-  "/back-arrow.png",
-  "/coin.png",
-  "/create.png",
-  "/difficulty.png",
-  "/friends.png",
-  "/gem.png",
-  "/heart.png",
-  "/info.png",
-  "/inventaire.png",
-  "/join.png",
-  "/lightning.png",
-  "/lobby-categories.png",
-  "/lobby-clock.png",
-  "/lobby-copy.png",
-  "/lobby-exit.png",
-  "/lobby-minus.png",
-  "/lobby-plus.png",
-  "/plus.png",
-  "/profile-icon.png",
-  "/ptitbac.logo.png",
-  "/rewards.png",
-  "/round-flag.png",
-  "/scoreboard-trophy.png",
-  "/settings.png",
-  "/shared-footer-v1.png",
-  "/shop.png",
-  "/task.png"
-]);
+const OPTIMIZED_PNG_ASSETS = new Set(
+  Object.keys(require("./optimize-assets.cjs").ASSETS).map(name => `/${name}`)
+);
+const staticAssets = createStaticAssets({ root: __dirname, publicFiles: PUBLIC_FILES });
 
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -216,18 +191,20 @@ app.use((req, res, next) => {
   if (!fs.existsSync(webpFile)) return next();
 
   res.setHeader("Content-Type", "image/webp");
-  res.setHeader("Cache-Control", "public, max-age=86400");
+  res.setHeader("Cache-Control", cacheControlFor(pathname));
   res.setHeader("Vary", "Accept");
   return res.sendFile(webpFile);
 });
+
+// CSS/JS/JSON compressés (Brotli/gzip) et mis en cache selon leur empreinte.
+app.use(staticAssets.middleware);
 
 const servePublicFile = express.static(__dirname, {
   dotfiles: "deny",
   index: false,
   redirect: false,
   setHeaders(res, filePath) {
-    res.setHeader("Cache-Control", /\.(?:png|webp|wav)$/i.test(filePath)
-      ? "public, max-age=86400" : "public, max-age=0, must-revalidate");
+    res.setHeader("Cache-Control", cacheControlFor(filePath));
   }
 });
 app.use((req, res, next) => {

@@ -1,3 +1,11 @@
+/*
+ * P'tit Bac — salons (privé, public, rapide) et choix des catégories
+ * Fichier source unique (les anciens modules séparés y sont regroupés,
+ * dans leur ordre de chargement d'origine). Les sections restent repérables
+ * par leur en-tête « ==== nom ==== ».
+ */
+
+/* ==== lobby-screen-v4.js ==== */
 (() => {
   "use strict";
 
@@ -98,7 +106,7 @@
     const ring = overlay.querySelector(".lobby-countdown-ring");
 
     try {
-      lobbyCountdownAudio = new Audio("/ptitbac-countdown-neon.wav");
+      lobbyCountdownAudio = new Audio("/ptitbac-countdown-neon.mp3");
       lobbyCountdownAudio.preload = "auto";
       lobbyCountdownAudio.volume = 0.78;
       lobbyCountdownAudio.currentTime = 0;
@@ -1939,4 +1947,1423 @@
   try { renderLobby = renderLobbyV5; } catch {}
 })();
 
+/* ==== quick-lobby-v1.js ==== */
+(() => {
+  "use strict";
 
+  /*
+   * CLEAN-01A — Partie Rapide
+   *
+   * Le rendu du salon Quick n'appartient plus à ce fichier.
+   * Il est désormais pris en charge par le lobby V3 commun
+   * (lobby-screen-v4.js + ui-runtime-v1.js + private-lobby.css).
+   *
+   * Ce fichier ne conserve que les fonctions encore spécifiques
+   * au déroulement Quick après le lobby :
+   * - relance de la lettre ;
+   * - relance des catégories ;
+   * - confirmation des catégories.
+   */
+
+  const QUICK_REROLL_FALLBACK_COST = 20;
+  const QUICK_DIFFICULTY_ICON = "/difficulty.png";
+  let scheduled = false;
+
+  function liveSession() {
+    try {
+      if (typeof session !== "undefined" && session) return session;
+    } catch {}
+    return null;
+  }
+
+  function stateNow() {
+    return liveSession()?.state || null;
+  }
+
+  function playerIdNow() {
+    return String(liveSession()?.playerId || "");
+  }
+
+  function coinBalance() {
+    try {
+      return typeof getCoins === "function"
+        ? Number(getCoins())
+        : Infinity;
+    } catch {
+      return Infinity;
+    }
+  }
+
+  function showToast(message) {
+    try {
+      if (typeof toast === "function") return toast(message);
+    } catch {}
+  }
+
+  function costFromState(kind) {
+    const state = stateNow();
+    const value =
+      kind === "letter"
+        ? Number(state?.letterRerollCost)
+        : Number(state?.categoryRerollCost);
+
+    return Number.isFinite(value) && value > 0
+      ? value
+      : QUICK_REROLL_FALLBACK_COST;
+  }
+
+  function setCoinCostMarkup(button, cost) {
+    if (!button) return;
+
+    const coin = button.querySelector("b");
+
+    if (coin) {
+      coin.innerHTML = `<img src="/coin.png" alt="">${cost}`;
+      return;
+    }
+
+    button.insertAdjacentHTML(
+      "beforeend",
+      `<b><img src="/coin.png" alt="">${cost}</b>`
+    );
+  }
+
+  function bindQuickLetterReroll(button) {
+    if (
+      !button ||
+      button.dataset.ptbQuickRerollBound === "1"
+    ) {
+      return;
+    }
+
+    button.dataset.ptbQuickRerollBound = "1";
+
+    button.addEventListener("click", event => {
+      event.preventDefault();
+      event.stopPropagation();
+
+      const state = stateNow();
+      const playerId = playerIdNow();
+      const cost = costFromState("letter");
+
+      if (
+        !state ||
+        state.mode !== "quick" ||
+        String(state.letterChooserPlayerId || "") !== playerId ||
+        !state.pendingLetter
+      ) {
+        return;
+      }
+
+      if (coinBalance() < cost) {
+        return showToast(
+          `Il te faut ${cost} pièces pour relancer.`
+        );
+      }
+
+      if (!socket?.connected) {
+        return showToast(
+          "Connexion interrompue. Attends la reconnexion."
+        );
+      }
+
+      const requestedVersion =
+        Number(state.letterSpinVersion || 0);
+
+      const requestedLetter =
+        String(state.pendingLetter || "").slice(0, 1);
+
+      button.disabled = true;
+
+      const confirm =
+        document.getElementById("pbw1Confirm");
+
+      if (confirm) confirm.disabled = true;
+
+      socket.emit(
+        "game:rerollLetter",
+        {
+          code: state.code,
+          playerId
+        }
+      );
+
+      setTimeout(() => {
+        const current = stateNow();
+
+        const stillSameLetter =
+          current?.phase === "letter_selection" &&
+          current?.mode === "quick" &&
+          String(current?.letterChooserPlayerId || "") ===
+            playerId &&
+          Number(current?.letterSpinVersion || 0) ===
+            requestedVersion &&
+          String(current?.pendingLetter || "").slice(0, 1) ===
+            requestedLetter;
+
+        if (
+          socket?.connected &&
+          button.isConnected &&
+          stillSameLetter
+        ) {
+          button.disabled = coinBalance() < cost;
+
+          if (confirm?.isConnected) {
+            confirm.disabled = false;
+          }
+
+          showToast(
+            "La relance de la lettre n’a pas été confirmée. Réessaie."
+          );
+        }
+      }, 8000);
+    });
+  }
+
+  function ensureQuickLetterReroll() {
+    const state = stateNow();
+    const playerId = playerIdNow();
+
+    if (
+      !state ||
+      state.mode !== "quick" ||
+      String(state.letterChooserPlayerId || "") !== playerId ||
+      !state.pendingLetter ||
+      !document.querySelector(".pbw1-screen")
+    ) {
+      return;
+    }
+
+    const actions =
+      document.querySelector(".pbw1-screen .pbw1-actions");
+
+    if (!actions) return;
+
+    const cost = costFromState("letter");
+    let button =
+      document.getElementById("pbw1Reroll");
+
+    if (!button) {
+      button = document.createElement("button");
+      button.className =
+        "pbw1-reroll ptb-quick-reroll-restored";
+      button.id = "pbw1Reroll";
+      button.type = "button";
+      button.innerHTML = `
+        <span>↻ Relancer</span>
+        <b><img src="/coin.png" alt="">${cost}</b>
+      `;
+
+      const confirm =
+        document.getElementById("pbw1Confirm");
+
+      actions.insertBefore(
+        button,
+        confirm || actions.firstChild
+      );
+    }
+
+    setCoinCostMarkup(button, cost);
+    button.disabled = coinBalance() < cost;
+    bindQuickLetterReroll(button);
+  }
+
+  function bindQuickCategoryControls(
+    reroll,
+    confirm
+  ) {
+    if (
+      reroll &&
+      reroll.dataset.ptbQuickCreated === "1" &&
+      reroll.dataset.ptbQuickRerollBound !== "1"
+    ) {
+      reroll.dataset.ptbQuickRerollBound = "1";
+
+      reroll.addEventListener("click", event => {
+        event.preventDefault();
+        event.stopPropagation();
+
+        const current = stateNow();
+        const cost = costFromState("category");
+
+        if (
+          !current ||
+          current.mode !== "quick" ||
+          String(current.categoryChooserPlayerId || "") !==
+            playerIdNow()
+        ) {
+          return;
+        }
+
+        if (coinBalance() < cost) {
+          return showToast(
+            `Il te faut ${cost} pièces pour relancer le tirage.`
+          );
+        }
+
+        if (!socket?.connected) {
+          return showToast(
+            "Connexion interrompue. Attends la reconnexion."
+          );
+        }
+
+        const originalCategories =
+          JSON.stringify(
+            Array.isArray(current.categories)
+              ? current.categories
+              : []
+          );
+
+        reroll.disabled = true;
+        reroll.classList.add("is-loading");
+
+        if (confirm) confirm.disabled = true;
+
+        socket.emit(
+          "game:rerollCategories",
+          {
+            code: current.code,
+            playerId: playerIdNow()
+          }
+        );
+
+        setTimeout(() => {
+          const latest = stateNow();
+
+          const stillSameDraw =
+            latest?.phase === "category_selection" &&
+            latest?.mode === "quick" &&
+            String(latest?.categoryChooserPlayerId || "") ===
+              playerIdNow() &&
+            JSON.stringify(
+              Array.isArray(latest?.categories)
+                ? latest.categories
+                : []
+            ) === originalCategories;
+
+          if (
+            socket?.connected &&
+            reroll.isConnected &&
+            stillSameDraw
+          ) {
+            reroll.disabled = coinBalance() < cost;
+            reroll.classList.remove("is-loading");
+
+            if (confirm?.isConnected) {
+              confirm.disabled = false;
+            }
+
+            showToast(
+              "La relance des catégories n’a pas été confirmée. Réessaie."
+            );
+          }
+        }, 8000);
+      });
+    }
+
+    if (
+      confirm &&
+      confirm.dataset.ptbQuickConfirmBound !== "1"
+    ) {
+      confirm.dataset.ptbQuickConfirmBound = "1";
+
+      confirm.addEventListener(
+        "click",
+        event => {
+          if (
+            confirm.dataset.ptbQuickCreated !== "1"
+          ) {
+            return;
+          }
+
+          event.preventDefault();
+          event.stopPropagation();
+
+          const current = stateNow();
+
+          if (
+            !current ||
+            current.mode !== "quick" ||
+            String(
+              current.categoryChooserPlayerId || ""
+            ) !== playerIdNow()
+          ) {
+            return;
+          }
+
+          if (!socket?.connected) {
+            return showToast(
+              "Connexion interrompue. Attends la reconnexion."
+            );
+          }
+
+          confirm.disabled = true;
+
+          if (reroll) reroll.disabled = true;
+
+          socket.emit(
+            "game:confirmCategories",
+            {
+              code: current.code,
+              playerId: playerIdNow()
+            }
+          );
+
+          setTimeout(() => {
+            const latest = stateNow();
+
+            const stillChoosing =
+              latest?.phase === "category_selection" &&
+              latest?.mode === "quick" &&
+              String(
+                latest?.categoryChooserPlayerId || ""
+              ) === playerIdNow();
+
+            if (
+              socket?.connected &&
+              confirm.isConnected &&
+              stillChoosing
+            ) {
+              confirm.disabled = false;
+
+              if (reroll?.isConnected) {
+                reroll.disabled =
+                  coinBalance() <
+                  costFromState("category");
+
+                reroll.classList.remove("is-loading");
+              }
+
+              showToast(
+                "Le passage à la lettre n’a pas été confirmé. Réessaie."
+              );
+            }
+          }, 8000);
+        },
+        true
+      );
+    }
+  }
+
+  function ensureQuickCategoryReroll() {
+    const state = stateNow();
+    const playerId = playerIdNow();
+    const root = document.querySelector(".cat-v2");
+
+    if (
+      !root ||
+      !state ||
+      state.mode !== "quick" ||
+      String(state.categoryChooserPlayerId || "") !==
+        playerId
+    ) {
+      return;
+    }
+
+    const cost = costFromState("category");
+
+    let actions =
+      root.querySelector(".cat-v2-actions");
+
+    let reroll =
+      document.getElementById("rerollCategoriesBtn");
+
+    let confirm =
+      document.getElementById("confirmCategoriesBtn");
+
+    if (!actions) {
+      const wait =
+        root.querySelector(".cat-v2-wait");
+
+      actions = document.createElement("section");
+      actions.className =
+        "category-pick-actions cat-v2-actions ptb-quick-actions-restored";
+
+      actions.innerHTML = `
+        <button
+          class="category-reroll-btn cat-v2-reroll"
+          id="rerollCategoriesBtn"
+          type="button"
+          data-ptb-quick-created="1"
+        >
+          <span class="cat-v2-reroll-title">
+            <b class="cat-v2-reroll-icon">↻</b>
+            Relancer le tirage
+          </span>
+          <span class="cat-v2-coin-pill cat-v2-cost">
+            <img src="/coin.png" alt="">
+            <strong>${cost}</strong>
+          </span>
+          <small>
+            Obtenez de nouvelles catégories aléatoires.
+          </small>
+        </button>
+
+        <button
+          class="btn btn-primary category-confirm-btn cat-v2-confirm"
+          id="confirmCategoriesBtn"
+          type="button"
+          data-ptb-quick-created="1"
+        >
+          Continuer vers la lettre <span>→</span>
+        </button>
+      `;
+
+      if (wait) {
+        wait.replaceWith(actions);
+      } else {
+        root.appendChild(actions);
+      }
+
+      reroll =
+        document.getElementById(
+          "rerollCategoriesBtn"
+        );
+
+      confirm =
+        document.getElementById(
+          "confirmCategoriesBtn"
+        );
+
+      if (confirm) {
+        confirm.dataset.ptbQuickCreated = "1";
+      }
+    }
+
+    if (reroll) {
+      const costStrong =
+        reroll.querySelector(
+          ".cat-v2-cost strong"
+        );
+
+      if (costStrong) {
+        costStrong.textContent = String(cost);
+      }
+
+      reroll.disabled = coinBalance() < cost;
+    }
+
+    bindQuickCategoryControls(
+      reroll,
+      confirm
+    );
+  }
+
+  function syncQuickModeClass() {
+    let quick = false;
+
+    try {
+      quick = stateNow()?.mode === "quick";
+    } catch {}
+
+    document.documentElement.classList.toggle("ptb-quick-game", quick);
+  }
+
+  function enhance() {
+    scheduled = false;
+    syncQuickModeClass();
+    ensureQuickLetterReroll();
+    ensureQuickCategoryReroll();
+  }
+
+  /*
+   * Nom conservé volontairement pendant Clean-01A :
+   * les tests d'architecture existants vérifient encore ce point
+   * d'entrée. Il ne redessine plus le lobby ; il programme uniquement
+   * les fonctions Quick encore nécessaires après le salon.
+   */
+  function scheduleEnhance() {
+    if (scheduled) return;
+
+    scheduled = true;
+    requestAnimationFrame(enhance);
+  }
+
+  function start() {
+    document.addEventListener(
+      "ptitbac:screen-rendered",
+      scheduleEnhance
+    );
+
+    document.addEventListener(
+      "ptitbac:dom-updated",
+      scheduleEnhance
+    );
+
+    try {
+      socket?.on?.("room:state", scheduleEnhance);
+
+      socket?.on?.(
+        "wallet:update",
+        scheduleEnhance
+      );
+    } catch {}
+
+    scheduleEnhance();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener(
+      "DOMContentLoaded",
+      start,
+      { once:true }
+    );
+  } else {
+    start();
+  }
+})();
+
+/* ==== category-selection-v2.js ==== */
+(() => {
+  "use strict";
+
+  let categoryExitMenuOpen = false;
+  let pendingCategoryReroll = null;
+
+  function categoryRequestId(prefix = "category") {
+    try {
+      if (globalThis.crypto?.randomUUID) {
+        return `${prefix}:${globalThis.crypto.randomUUID()}`;
+      }
+    } catch {}
+    return `${prefix}:${Date.now()}:${Math.random().toString(16).slice(2)}`;
+  }
+
+  function renderForfeitWinScreen(payload = {}) {
+    if (Number.isFinite(Number(payload.balance))) {
+      setWalletState(session.walletToken, Number(payload.balance));
+    }
+
+    const reward = Math.max(0, Math.floor(Number(payload.reward || 0)));
+    const quitterName = String(payload.quitterName || "L’autre joueur");
+    const winnerName = String(payload.winnerName || getProfile()?.name || "Joueur");
+
+    categoryExitMenuOpen = false;
+    clearSession();
+
+    setScreen(`
+      <main class="screen ptb-forfeit-screen">
+        <section class="ptb-forfeit-card">
+          <div class="ptb-forfeit-trophy">🏆</div>
+          <small>PARTIE TERMINÉE</small>
+          <h1>Victoire par forfait</h1>
+          <p><strong>${escapeHtml(quitterName)}</strong> a quitté la partie.</p>
+          <div class="ptb-forfeit-winner">${escapeHtml(winnerName)} remporte la partie</div>
+
+          ${reward > 0 ? `
+            <div class="ptb-forfeit-reward">
+              <img src="/coin.png" alt="">
+              <strong>+${reward}</strong>
+              <span>pièces</span>
+            </div>
+          ` : ""}
+
+          <button id="forfeitHomeBtn" type="button">Retour à l’accueil</button>
+        </section>
+
+        <footer class="ptb-shared-footer" aria-hidden="true">
+          <img src="/shared-footer-v1.png" alt="">
+        </footer>
+      </main>
+    `);
+
+    document.getElementById("forfeitHomeBtn")?.addEventListener("click", () => {
+      renderHome();
+    });
+  }
+
+  socket.on("room:closed", payload => {
+    if (!payload || payload.reason !== "forfeit_win") return;
+    renderForfeitWinScreen(payload);
+  });
+
+  function categoryDecorLetters() {
+    return "";
+  }
+
+  function categoryExitMenu() {
+    if (!categoryExitMenuOpen) return "";
+
+    return `
+      <div class="cat-v2-exit-backdrop" id="categoryExitBackdrop">
+        <section class="cat-v2-exit-modal" role="dialog" aria-modal="true" aria-labelledby="categoryExitTitle">
+          <h2 id="categoryExitTitle">Voulez-vous quitter la partie ?</h2>
+
+          <div class="cat-v2-exit-actions">
+            <button id="categoryExitNo" class="cat-v2-exit-no" type="button">
+              Non
+            </button>
+
+            ${me()?.isHost && Number(session.state?.roundIndex ?? -1) < 0 && session.state?.mode !== "quick" ? `<button id="categoryExitLobby" class="cat-v2-exit-lobby" type="button">
+              Revenir au salon
+            </button>` : ""}
+
+            <button id="categoryExitHome" class="cat-v2-exit-home" type="button">
+              Revenir à l’accueil
+            </button>
+          </div>
+        </section>
+      </div>`;
+  }
+
+  function categoryCoinPill(value, extra = "") {
+    return `
+      <span class="cat-v2-coin-pill ${extra}">
+        <img src="/coin.png" alt="">
+        <strong>${Number(value || 0)}</strong>
+      </span>
+    `;
+  }
+
+  function categoryCard(category, index) {
+    return `
+      <article class="category-pick-card cat-v2-card" style="--pick-index:${index}">
+        <span class="category-pick-icon cat-v2-icon">${categoryIcon(category)}</span>
+        <strong>${escapeHtml(category)}</strong>
+      </article>
+    `;
+  }
+
+  function categoryChooserAvatar(player) {
+    const raw = String(player?.avatar || "").trim();
+    const seed = player?.id || player?.name || raw || "category-chooser";
+
+    if (window.PtitBacAvatars?.normalize) {
+      return window.PtitBacAvatars.normalize(raw, seed);
+    }
+
+    return "/a1.webp";
+  }
+
+  function categoryChooserCard(player) {
+    const name = String(player?.name || "Un joueur");
+    const avatar = categoryChooserAvatar(player);
+
+    return `
+      <section class="cat-existing-chooser" data-chooser-id="${escapeHtml(String(player?.id || ""))}" role="status">
+        <div class="cat-existing-chooser-avatar">
+          <img src="${escapeHtml(avatar)}" alt="" draggable="false">
+        </div>
+
+        <div class="cat-existing-chooser-copy">
+          <small>C’est à</small>
+          <strong>${escapeHtml(name)}</strong>
+          <span>de choisir les catégories</span>
+        </div>
+      </section>
+    `;
+  }
+
+  let lastDraw = "";
+  function renderCategorySelectionV2() {
+    if (!session?.state || session.state.phase !== "category_selection") return;
+
+    clearInterval(session.timerHandle);
+
+    const state = session.state;
+    session.localAnswers = {};
+    const user = me();
+    const categories = Array.isArray(state.categories) ? state.categories : [];
+    const categoryRerollCost = Number(state.categoryRerollCost || 20);
+    const balance = getCoins();
+    const chooser = state.players.find(p => p.id === state.categoryChooserPlayerId);
+    const host = !!user && user.id === state.categoryChooserPlayerId;
+    const insufficient = balance < categoryRerollCost;
+    const missingCoins = Math.max(0, categoryRerollCost - balance);
+    const drawKey = JSON.stringify([state.code, state.gameSessionId, state.roundIndex, categories]);
+    if (pendingCategoryReroll?.drawKey !== drawKey) {
+      pendingCategoryReroll = null;
+    }
+    const reveal = drawKey !== lastDraw;
+    lastDraw = drawKey;
+    const categoryCountClass =
+      categories.length >= 9 ? "cat-v2-many" :
+      categories.length >= 7 ? "cat-v2-medium" : "cat-v2-normal";
+
+    setScreen(`
+      <main class="screen category-pick-screen cat-v2 cat-prototype ${categoryCountClass} ${reveal ? "cat-reveal" : ""}">
+        <div class="cat-v2-glow glow-a"></div>
+        <div class="cat-v2-glow glow-b"></div>
+        ${categoryDecorLetters()}
+
+        <header class="category-pick-header cat-v2-top">
+          ${user
+            ? `<button class="pregame-return-btn cat-v2-back" id="returnLobbyCategoriesBtn" type="button" aria-label="Retour au salon">
+                <img src="/lobby-exit.png" alt="">
+              </button>`
+            : `<span class="pregame-return-spacer cat-v2-back-spacer"></span>`}
+
+          <img class="cat-brand" src="/ptitbac.logo.png" alt="P’tit Bac" width="62" height="52">
+          ${categoryCoinPill(balance, "cat-v2-balance")}
+        </header>
+
+        <nav class="cat-steps" aria-label="Étapes de préparation">
+          <span aria-current="step">Catégories</span><i aria-hidden="true">•</i>
+          <span>Lettre</span><i aria-hidden="true">•</i><span>À vous de jouer</span>
+        </nav>
+        <section class="category-pick-copy cat-v2-copy">
+          <p>${categories.length} catégories <b>•</b> Niveau ${difficultyLabel(state.categoryDifficulty)}</p>
+        </section>
+
+        ${categoryChooserCard(chooser)}
+
+        <section class="category-pick-grid cat-v2-grid" aria-label="Catégories tirées">
+          ${categories.map(categoryCard).join("")}
+        </section>
+
+        ${host ? `
+          <section class="category-pick-actions cat-v2-actions">
+            <button class="category-reroll-btn cat-v2-reroll" id="rerollCategoriesBtn" type="button" ${insufficient ? "disabled" : ""}>
+              <span class="cat-v2-reroll-title">
+                <b class="cat-v2-reroll-icon">↻</b>
+                Relancer le tirage
+              </span>
+              ${categoryCoinPill(categoryRerollCost, "cat-v2-cost")}
+              <small>Obtenez ${categories.length} nouvelles catégories aléatoires.</small>
+            </button>
+
+            ${insufficient
+              ? `<p class="letter-cost-note cat-v2-cost-note">
+                  Il te manque ${missingCoins} pièce${missingCoins > 1 ? "s" : ""} pour relancer le tirage.
+                </p>`
+              : ""}
+
+            <button class="btn btn-primary category-confirm-btn cat-v2-confirm" id="confirmCategoriesBtn" type="button">
+              Continuer vers la lettre <span>→</span>
+            </button>
+          </section>
+        ` : `
+          <section class="cat-v2-wait">
+            <span class="spinner small-spinner"></span>
+            <strong>${chooser ? "En attente de " + escapeHtml(chooser.name) + "…" : "En attente d’un joueur…"}</strong>
+            <small>Le joueur désigné valide le tirage avant la lettre.</small>
+          </section>
+        `}
+
+        ${categoryExitMenu()}
+      </main>
+    `);
+
+    const backBtn = document.getElementById("returnLobbyCategoriesBtn");
+    if (backBtn) {
+      backBtn.onclick = () => {
+        categoryExitMenuOpen = true;
+        renderCategorySelectionV2();
+      };
+    }
+
+    const closeExitMenu = () => {
+      categoryExitMenuOpen = false;
+      renderCategorySelectionV2();
+    };
+
+    document.getElementById("categoryExitNo")?.addEventListener("click", closeExitMenu);
+
+    document.getElementById("categoryExitBackdrop")?.addEventListener("click", event => {
+      if (event.target.id === "categoryExitBackdrop") closeExitMenu();
+    });
+
+    document.getElementById("categoryExitLobby")?.addEventListener("click", () => {
+      const buttons = document.querySelectorAll(".cat-v2-exit-actions button");
+      buttons.forEach(button => { button.disabled = true; });
+
+      if (!socket.connected) {
+        buttons.forEach(button => { button.disabled = false; });
+        categoryExitMenuOpen = true;
+        return toast("Connexion interrompue. Attends la reconnexion.");
+      }
+
+      categoryExitMenuOpen = false;
+
+      socket.emit(
+        "game:returnLobby",
+        {
+          code: state.code,
+          playerId: session.playerId
+        }
+      );
+
+      setTimeout(() => {
+        const current = session.state;
+        const stillInPreparation =
+          current?.phase === "category_selection" &&
+          String(current?.code || "") === String(state.code || "");
+
+        if (socket.connected && stillInPreparation) {
+          buttons.forEach(button => { button.disabled = false; });
+          categoryExitMenuOpen = true;
+          toast("Le retour au salon n’a pas été confirmé. Réessaie.");
+        }
+      }, 8000);
+    });
+
+    document.getElementById("categoryExitHome")?.addEventListener("click", () => {
+      const buttons = document.querySelectorAll(".cat-v2-exit-actions button");
+      buttons.forEach(button => { button.disabled = true; });
+
+      socket.emit("game:leave", {
+        code: state.code,
+        playerId: session.playerId
+      }, res => {
+        if (!res?.ok) {
+          buttons.forEach(button => { button.disabled = false; });
+          return toast(res?.error || "Impossible de quitter la partie.");
+        }
+
+        categoryExitMenuOpen = false;
+        clearSession();
+
+        if (typeof initWallet === "function") {
+          initWallet(() => {
+            renderHome();
+            if (res?.message) toast(res.message);
+          });
+        } else {
+          renderHome();
+          if (res?.message) toast(res.message);
+        }
+      });
+    });
+
+    if (host) {
+      const rerollBtn = document.getElementById("rerollCategoriesBtn");
+      const confirmBtn = document.getElementById("confirmCategoriesBtn");
+
+      if (rerollBtn) {
+        rerollBtn.onclick = () => {
+          if (rerollBtn.disabled) return;
+          if (!socket.connected) {
+            return toast("Connexion interrompue. Attends la reconnexion.");
+          }
+
+          const requestedDrawKey = drawKey;
+          const requestId =
+            pendingCategoryReroll?.drawKey === requestedDrawKey
+              ? pendingCategoryReroll.requestId
+              : categoryRequestId("category-reroll");
+          pendingCategoryReroll = { drawKey: requestedDrawKey, requestId };
+
+          rerollBtn.classList.add("is-loading");
+          rerollBtn.disabled = true;
+          if (confirmBtn) confirmBtn.disabled = true;
+
+          socket.emit(
+            "game:rerollCategories",
+            {
+              code: state.code,
+              playerId: session.playerId,
+              requestId
+            }
+          );
+
+          setTimeout(() => {
+            const current = session.state;
+            const currentDrawKey = current
+              ? JSON.stringify([
+                  current.code,
+                  current.gameSessionId,
+                  current.roundIndex,
+                  Array.isArray(current.categories) ? current.categories : []
+                ])
+              : "";
+
+            const stillSameDraw =
+              current?.phase === "category_selection" &&
+              String(current?.categoryChooserPlayerId || "") ===
+                String(session.playerId || "") &&
+              currentDrawKey === requestedDrawKey;
+
+            if (socket.connected && rerollBtn.isConnected && stillSameDraw) {
+              rerollBtn.classList.remove("is-loading");
+              rerollBtn.disabled = getCoins() < categoryRerollCost;
+              if (confirmBtn?.isConnected) confirmBtn.disabled = false;
+              toast("La relance n’a pas été confirmée. Réessaie.");
+            }
+          }, 8000);
+        };
+      }
+
+      if (confirmBtn) {
+        confirmBtn.onclick = () => {
+          if (!socket.connected) {
+            return toast("Connexion interrompue. Attends la reconnexion.");
+          }
+
+          confirmBtn.disabled = true;
+          if (rerollBtn) rerollBtn.disabled = true;
+
+          socket.emit(
+            "game:confirmCategories",
+            {
+              code: state.code,
+              playerId: session.playerId
+            }
+          );
+
+          setTimeout(() => {
+            const current = session.state;
+            const stillChoosingCategories =
+              current?.phase === "category_selection" &&
+              String(current?.categoryChooserPlayerId || "") ===
+                String(session.playerId || "");
+
+            if (
+              socket.connected &&
+              confirmBtn.isConnected &&
+              stillChoosingCategories
+            ) {
+              confirmBtn.disabled = false;
+              if (rerollBtn?.isConnected) {
+                rerollBtn.disabled = getCoins() < categoryRerollCost;
+                rerollBtn.classList.remove("is-loading");
+              }
+              toast("Le passage à la lettre n’a pas été confirmé. Réessaie.");
+            }
+          }, 8000);
+        };
+      }
+    }
+  }
+
+  // Remplace uniquement l'écran de sélection des catégories.
+  // Le reste de la logique de partie reste dans app.js.
+  window.renderCategorySelection = renderCategorySelectionV2;
+
+  // Dans les scripts classiques, le binding global et window partagent la fonction.
+  // Cette affectation couvre aussi les navigateurs qui gardent la référence globale.
+  try {
+    renderCategorySelection = renderCategorySelectionV2;
+  } catch (_) {}
+})();
+
+/* ==== salon privé : habillage ==== */
+(() => {
+  "use strict";
+
+  let privateLobbyVisualScheduled = false;
+
+  function privateLobbyVisualSchedule() {
+    if (privateLobbyVisualScheduled) return;
+    privateLobbyVisualScheduled = true;
+
+    requestAnimationFrame(() => {
+      privateLobbyVisualScheduled = false;
+      privateLobbyVisualSync();
+    });
+  }
+
+  function privateLobbyTagFallbackName(tagId, tag) {
+    if (tag?.name) return String(tag.name);
+
+    return String(tagId || "")
+      .replace(/^tag[_-]?/i, "")
+      .replace(/[_-]+/g, " ")
+      .replace(/\b\w/g, char => char.toUpperCase())
+      .trim();
+  }
+
+  function privateLobbyApplyTag(target, tagId, tag) {
+    if (!target) return;
+
+    const asset = String(tag?.asset || "").trim();
+    const label = privateLobbyTagFallbackName(tagId, tag);
+
+    /* Aucun PNG : on garde le tag texte actuel. */
+    if (!asset) {
+      if (target.dataset.privateTagAsset) {
+        target.classList.remove("private-tag-image");
+        delete target.dataset.privateTagAsset;
+
+        const strong = document.createElement("strong");
+        strong.textContent = label;
+        target.replaceChildren(strong);
+      }
+      return;
+    }
+
+    if (
+      target.dataset.privateTagAsset === asset &&
+      target.querySelector(":scope > img")
+    ) {
+      return;
+    }
+
+    const img = document.createElement("img");
+    img.src = asset;
+    img.alt = label;
+    img.draggable = false;
+
+    /* Si l'image ne charge pas, retour automatique au texte. */
+    img.addEventListener(
+      "error",
+      () => {
+        if (!target.isConnected) return;
+
+        target.classList.remove("private-tag-image");
+        delete target.dataset.privateTagAsset;
+
+        const strong = document.createElement("strong");
+        strong.textContent = label;
+        target.replaceChildren(strong);
+      },
+      { once:true }
+    );
+
+    target.classList.add("private-tag-image");
+    target.dataset.privateTagAsset = asset;
+    target.replaceChildren(img);
+  }
+
+  function privateLobbyMoveHostCrown(root) {
+    root
+      .querySelectorAll(".pl-player-v2.is-host")
+      .forEach(card => {
+        const head = card.querySelector(".pl-player-head");
+        const crown = card.querySelector(".pl-host-crown-inline");
+
+        if (!head || !crown) return;
+
+        if (crown.parentElement !== head) {
+          head.appendChild(crown);
+        }
+      });
+  }
+
+  function privateLobbySyncTags(root) {
+    let catalog = {};
+    let players = [];
+
+    try {
+      catalog = window.PtitBacInventory?.tags || {};
+      players = Array.isArray(session?.state?.players)
+        ? session.state.players
+        : [];
+    } catch {}
+
+    const myId = (() => {
+      try {
+        return String(session?.playerId || "");
+      } catch {
+        return "";
+      }
+    })();
+
+    root
+      .querySelectorAll(".pl-player-v2[data-lobby-player-profile]")
+      .forEach(card => {
+        const playerId =
+          String(card.dataset.lobbyPlayerProfile || "");
+
+        const player =
+          players.find(
+            item => String(item?.id || "") === playerId
+          ) || null;
+
+        let tagId = String(player?.tagId || "").trim();
+
+        if (!tagId && playerId === myId) {
+          try {
+            tagId = String(
+              window.PtitBacInventory?.state?.()?.equipped?.tag || ""
+            ).trim();
+          } catch {}
+        }
+
+        if (!tagId) return;
+
+        const target = card.querySelector(
+          ".pl-player-title-row .pl-player-title"
+        );
+
+        privateLobbyApplyTag(
+          target,
+          tagId,
+          catalog?.[tagId] || null
+        );
+      });
+
+    /* Même rendu dans la fenêtre profil si elle est ouverte. */
+    const modalTarget = root.querySelector(
+      ".pl-profile-v2-title-row .pl-player-title"
+    );
+
+    if (modalTarget) {
+      try {
+        const modalName =
+          root.querySelector(".pl-profile-v2-name-row > strong")
+            ?.textContent
+            ?.trim() || "";
+
+        const player = players.find(
+          item => String(item?.name || "").trim() === modalName
+        );
+
+        let tagId = String(player?.tagId || "").trim();
+
+        if (
+          !tagId &&
+          String(player?.id || "") === myId
+        ) {
+          tagId = String(
+            window.PtitBacInventory?.state?.()?.equipped?.tag || ""
+          ).trim();
+        }
+
+        if (tagId) {
+          privateLobbyApplyTag(
+            modalTarget,
+            tagId,
+            catalog?.[tagId] || null
+          );
+        }
+      } catch {}
+    }
+  }
+
+  function privateLobbyVisualSync() {
+    const root = document.querySelector(
+      'main.lobby-v5.pl-private[data-mode="private"]:not(.pl-public-mode)'
+    );
+
+    if (!root) return;
+
+    privateLobbyMoveHostCrown(root);
+    privateLobbySyncTags(root);
+  }
+
+  function privateLobbyVisualStart() {
+    privateLobbyVisualSchedule();
+
+    document.addEventListener(
+      "ptitbac:screen-rendered",
+      privateLobbyVisualSchedule
+    );
+
+    document.addEventListener(
+      "ptitbac:dom-updated",
+      privateLobbyVisualSchedule
+    );
+
+    try {
+      socket?.on?.("room:state", privateLobbyVisualSchedule);
+    } catch {}
+
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener(
+      "DOMContentLoaded",
+      privateLobbyVisualStart,
+      { once:true }
+    );
+  } else {
+    privateLobbyVisualStart();
+  }
+})();
+
+/* ==== salon rapide : compte à rebours ==== */
+(() => {
+  "use strict";
+
+  const QUICK_COUNTDOWN_DURATION_MS = 3200;
+
+  let quickCountdownTimer = null;
+  let quickCountdownAudio = null;
+  let quickCountdownDeadline = 0;
+  let quickCountdownLastValue = "";
+
+  function quickCountdownNow() {
+    try {
+      return typeof serverNowMs === "function"
+        ? serverNowMs()
+        : Date.now();
+    } catch {
+      return Date.now();
+    }
+  }
+
+  function clearQuickLobbyCountdown() {
+    clearInterval(quickCountdownTimer);
+    quickCountdownTimer = null;
+    quickCountdownDeadline = 0;
+    quickCountdownLastValue = "";
+
+    if (quickCountdownAudio) {
+      try {
+        quickCountdownAudio.pause();
+        quickCountdownAudio.currentTime = 0;
+      } catch {}
+      quickCountdownAudio = null;
+    }
+
+    document.getElementById("lobbyStartCountdown")?.remove();
+  }
+
+  function ensureQuickLobbyCountdownOverlay() {
+    let overlay =
+      document.getElementById("lobbyStartCountdown");
+
+    if (overlay) return overlay;
+
+    overlay = document.createElement("div");
+    overlay.id = "lobbyStartCountdown";
+    overlay.className = "lobby-start-countdown";
+    overlay.setAttribute("role", "status");
+    overlay.setAttribute("aria-live", "assertive");
+
+    /* Markup strictement identique au compte à rebours du salon privé. */
+    overlay.innerHTML = `
+      <div class="lobby-start-countdown-card">
+        <div class="lobby-countdown-rocket" aria-hidden="true">🚀</div>
+        <h2>La partie commence dans</h2>
+
+        <div class="lobby-countdown-ring" aria-hidden="true">
+          <div class="lobby-countdown-ring-track"></div>
+          <div class="lobby-countdown-ring-glow"></div>
+          <strong id="lobbyCountdownNumber">3</strong>
+          <i class="spark s1"></i>
+          <i class="spark s2"></i>
+          <i class="spark s3"></i>
+          <i class="spark s4"></i>
+        </div>
+
+        <p>Préparez-vous !</p>
+      </div>
+    `;
+
+    document.body.appendChild(overlay);
+    return overlay;
+  }
+
+  function startQuickLobbyCountdown(deadline) {
+    const safeDeadline = Number(deadline || 0);
+    if (!safeDeadline) return;
+
+    if (
+      quickCountdownDeadline === safeDeadline &&
+      document.getElementById("lobbyStartCountdown")
+    ) {
+      return;
+    }
+
+    clearQuickLobbyCountdown();
+    quickCountdownDeadline = safeDeadline;
+
+    const overlay = ensureQuickLobbyCountdownOverlay();
+    const number =
+      overlay.querySelector("#lobbyCountdownNumber");
+    const card =
+      overlay.querySelector(".lobby-start-countdown-card");
+    const ring =
+      overlay.querySelector(".lobby-countdown-ring");
+
+    /* Même son que dans le salon privé. */
+    try {
+      quickCountdownAudio =
+        new Audio("/ptitbac-countdown-neon.mp3");
+      quickCountdownAudio.preload = "auto";
+      quickCountdownAudio.volume = 0.78;
+      quickCountdownAudio.currentTime = 0;
+
+      const playPromise = quickCountdownAudio.play();
+      if (playPromise?.catch) {
+        playPromise.catch(() => {});
+      }
+    } catch {}
+
+    const update = () => {
+      const remaining =
+        quickCountdownDeadline - quickCountdownNow();
+
+      let nextValue = "3";
+
+      if (remaining > 2200) nextValue = "3";
+      else if (remaining > 1200) nextValue = "2";
+      else if (remaining > 250) nextValue = "1";
+      else nextValue = "!";
+
+      if (
+        number &&
+        nextValue !== quickCountdownLastValue
+      ) {
+        number.textContent = nextValue;
+        quickCountdownLastValue = nextValue;
+
+        ring?.classList.remove("pulse");
+        void ring?.offsetWidth;
+        ring?.classList.add("pulse");
+      }
+
+      if (nextValue === "!") {
+        card?.classList.add("is-go");
+      }
+
+      if (remaining < -350) {
+        clearQuickLobbyCountdown();
+      }
+    };
+
+    update();
+    quickCountdownTimer = setInterval(update, 70);
+  }
+
+  function handleQuickReadyCountdown(payload = {}) {
+    let state = null;
+
+    try {
+      state = session?.state || null;
+    } catch {}
+
+    if (
+      !state ||
+      state.mode !== "quick" ||
+      state.phase !== "lobby"
+    ) {
+      clearQuickLobbyCountdown();
+      return;
+    }
+
+    if (
+      payload.starting === true &&
+      Number(payload.deadline || 0) > 0
+    ) {
+      startQuickLobbyCountdown(payload.deadline);
+      return;
+    }
+
+    /* Un joueur annule "Prêt", quitte, ou le lancement est annulé. */
+    clearQuickLobbyCountdown();
+  }
+
+  function startQuickCountdownRuntime() {
+    try {
+      socket?.on?.(
+        "quick:ready-state",
+        handleQuickReadyCountdown
+      );
+
+      socket?.on?.("quick:error", () => {
+        clearQuickLobbyCountdown();
+      });
+
+      socket?.on?.("room:state", state => {
+        if (
+          state?.mode !== "quick" ||
+          state?.phase !== "lobby"
+        ) {
+          clearQuickLobbyCountdown();
+        }
+      });
+    } catch {}
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener(
+      "DOMContentLoaded",
+      startQuickCountdownRuntime,
+      { once:true }
+    );
+  } else {
+    startQuickCountdownRuntime();
+  }
+})();

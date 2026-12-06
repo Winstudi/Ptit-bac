@@ -5,8 +5,10 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const source = name =>
-  fs.readFileSync(path.join(__dirname, name), "utf8");
+const { section } = require("./source-sections.cjs");
+
+// Lit un fichier, ou la section d’un ancien module regroupé (salons.js, partie.js…).
+const source = name => section(name);
 
 test("la fin de partie ne crédite plus de pièces", () => {
   const server = source("server.js");

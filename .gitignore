@@ -1,0 +1,20 @@
+node_modules/
+.env
+.env.*
+!.env.example
+.DS_Store
+*.log
+
+# Données locales / fallback de développement
+wallets.json
+rooms.json
+validation-cache-v2.json
+
+# Assets et bundles générés pendant le build (cleanup-frontend-build.cjs, optimize-assets.cjs)
+.ptb-assets/
+ptb-base.css
+ptb-ecrans.css
+ptb-partie.css
+ptb-core.js
+ptb-interface.js
+ptb-partie.js

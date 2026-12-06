@@ -2,6 +2,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const crypto = require("crypto");
 const {
   BUNDLES,
   REQUIRED_SOURCE_ASSETS
@@ -14,12 +15,12 @@ const CHECK_ONLY = process.argv.includes("--check");
 
 // Gardés ici aussi car ci-check.cjs vérifie explicitement ces sorties.
 const GENERATED_OUTPUT_MARKERS = Object.freeze([
-  "ptb-category-avatar-patches.css",
-  "ptb-ui-wheel-patches.css",
-  "ptb-late-patches.css",
-  "ptb-core-client.js",
-  "ptb-ui-patches.js",
-  "ptb-late-client.js"
+  "ptb-base.css",
+  "ptb-ecrans.css",
+  "ptb-partie.css",
+  "ptb-core.js",
+  "ptb-interface.js",
+  "ptb-partie.js"
 ]);
 
 function log(message) {
@@ -34,9 +35,9 @@ function buildVersion() {
         "utf8"
       )
     );
-    return String(pkg?.version || "1.46.1");
+    return String(pkg?.version || "0.0.0");
   } catch {
-    return "1.46.1";
+    return "0.0.0";
   }
 }
 
@@ -409,11 +410,20 @@ function buildFrontend() {
     const content =
       concatenate(config);
 
+    // Empreinte du contenu : l'URL change dès qu'un fichier source change,
+    // ce qui permet au serveur de mettre les bundles en cache longtemps.
+    const fingerprint =
+      crypto
+        .createHash("sha256")
+        .update(content)
+        .digest("hex")
+        .slice(0, 10);
+
     html =
       replaceGroup(
         html,
         config,
-        version
+        `${version}-${fingerprint}`
       );
 
     const route =
