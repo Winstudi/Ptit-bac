@@ -544,3 +544,32 @@ test("mode Bombe : décor continu entre les tours, fumée d'explosion, flèche p
   assert.match(css, /@keyframes pbb-smoke/);
   assert.match(css, /\.pbb-arrow \{[\s\S]*?top: 21\.5%;[\s\S]*?width: 15%;/);
 });
+
+test("accueil V4 : vies uniques, niveau dans le profil, trophées réels", () => {
+  const home = fs.readFileSync(path.join(root, "home-screen-v1.js"), "utf8");
+  const css = fs.readFileSync(path.join(root, "home-mobile.css"), "utf8");
+
+  // Le compteur de vies de l'en-tête est la seule référence : pas de doublon
+  // sous les cartes de modes, ni de réserve propre au mode Bombe.
+  assert.match(home, /id="homePlaqueLives"/);
+  assert.doesNotMatch(home, /vie\(s\) restante\(s\)/);
+
+  // Niveau + barre XP regroupés dans le bouton profil, sans calque invisible.
+  assert.match(home, /class="hm-profile-copy">[\s\S]*?class="hm-level"[\s\S]*?class="ptb-home-xp-bar"/);
+  assert.doesNotMatch(home, /homeLevelsOpen/);
+
+  // Voie des trophées pilotée par la vraie progression (paliers 100 → 1000).
+  assert.match(home, /progress\.trophies/);
+  assert.match(home, /\["coin", 100\][\s\S]*\["rewards", 1000\]/);
+  assert.doesNotMatch(home, /\["coin", "100", "is-active"\]/);
+
+  // Actions réelles conservées.
+  for (const id of ["homePlaqueQuick", "homeBomb", "homePlaqueCreate", "homePlaqueCode", "homePlaqueJoin",
+    "homeQuests", "homePlaqueShop", "homeInfo", "homeFriends", "homeInventory", "homeMenuButton"]) {
+    assert.match(home, new RegExp(`(id=|side\\()"${id}"`), id);
+  }
+  assert.match(home, /class="hm-mode hm-coming" type="button" disabled/);
+
+  // Feuille propre : plus d'empilement de correctifs !important.
+  assert.ok((css.match(/!important/g) || []).length < 20, "trop de !important dans home-mobile.css");
+});

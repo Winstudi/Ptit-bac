@@ -59,6 +59,18 @@
     if (gems) gems.textContent = String(Math.max(0, Number(state.gems) || 0));
     if (quickLives) quickLives.textContent = String(Math.max(0, Number(state.lives) || 0));
 
+    // Les vies sont un compteur unique (en-tête). La carte Classique ne
+    // l'affiche pas en double : elle prévient seulement quand il est vide.
+    const quickStatus = document.getElementById("homeQuickStatus");
+    if (quickStatus) {
+      const empty = Number(state.lives) < 1;
+      const text = empty ? `Recharge dans ${formatRecharge(state.secondsToNext)}` : "";
+      quickStatus.hidden = !empty;
+      if (quickStatus.textContent !== text) quickStatus.textContent = text;
+    }
+
+    refreshHomeProgress();
+
     refreshResourcePopup();
 
     const quick = document.getElementById("homePlaqueQuick");
@@ -303,7 +315,18 @@
       };
     };
 
-    document.getElementById("homePlaqueAvatar")?.addEventListener("click", renderProfile);
+    // Avatar / pseudo → profil ; badge niveau / barre XP → page Niveaux.
+    document.getElementById("homePlaqueAvatar")?.addEventListener("click", event => {
+      if (event.target?.closest?.(".hm-level, .ptb-home-xp-bar")) {
+        if (window.PtitBacProgression?.openLevels) {
+          window.PtitBacProgression.openLevels(event.currentTarget);
+          return;
+        }
+        toast("Page des niveaux indisponible pour le moment.");
+        return;
+      }
+      renderProfile();
+    });
 
     document.getElementById("homePlaqueCoinsBtn")?.addEventListener("click", event => {
       event.stopPropagation();
@@ -429,10 +452,120 @@
 
   function lockIcon() {
     return `
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="5.5" y="10" width="13" height="10" rx="3"></rect>
-        <path d="M8.5 10V7.5a3.5 3.5 0 0 1 7 0V10"></path>
+      <svg class="hm-lock-icon" viewBox="0 0 64 72" aria-hidden="true">
+        <defs>
+          <linearGradient id="hmLockBody" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#eadcff"/><stop offset=".55" stop-color="#b79cf2"/><stop offset="1" stop-color="#8b69d8"/>
+          </linearGradient>
+          <linearGradient id="hmLockShackle" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="#a98ce6"/><stop offset=".5" stop-color="#efe6ff"/><stop offset="1" stop-color="#9b7ce0"/>
+          </linearGradient>
+        </defs>
+        <path d="M17 32V22a15 15 0 0 1 30 0v10" fill="none" stroke="url(#hmLockShackle)" stroke-width="7" stroke-linecap="round"/>
+        <rect x="7" y="29" width="50" height="38" rx="10" fill="url(#hmLockBody)" stroke="#f3ecff" stroke-opacity=".7" stroke-width="1.5"/>
+        <rect x="11" y="32" width="42" height="6" rx="3" fill="#fff" opacity=".35"/>
+        <circle cx="32" cy="46" r="5.5" fill="#3f2a78"/>
+        <path d="M29.5 49h5l1.2 9h-7.4z" fill="#3f2a78"/>
       </svg>`;
+  }
+
+  function bombIcon() {
+    return `<svg class="hm-bomb-icon" viewBox="0 0 100 100" aria-hidden="true"><defs><radialGradient id="hmBombBody" cx="32%" cy="26%"><stop stop-color="#a08cd6"/><stop offset=".42" stop-color="#4a3a7e"/><stop offset="1" stop-color="#160f2e"/></radialGradient><radialGradient id="hmBombSpark"><stop stop-color="#fffbe0"/><stop offset=".45" stop-color="#ffd84a"/><stop offset="1" stop-color="#ff7a1a" stop-opacity="0"/></radialGradient></defs><path d="M60 27Q63 12 76 12" fill="none" stroke="#e9c98f" stroke-width="4.5" stroke-linecap="round"/><circle cx="79" cy="11" r="11" fill="url(#hmBombSpark)"/><path d="m79 1 2.3 7 7-2.3-5 5.5 5 5.4-7-2.2L79 21l-2.3-6.6-7 2.2 5-5.4-5-5.5 7 2.3z" fill="#fff3a6"/><path d="m50 23 15 6-4 12-15-6z" fill="#3a2c5f" stroke="#a88ad8" stroke-width="2"/><circle cx="45" cy="61" r="33" fill="url(#hmBombBody)" stroke="#9d86d4" stroke-width="2"/><ellipse cx="32" cy="45" rx="9" ry="5" fill="#efe6ff" opacity=".55" transform="rotate(-35 32 45)"/><path d="M32 64a13 13 0 1 1 26 0q0 8-7 10v6H39v-6q-7-2-7-10" fill="#e9e1fb"/><circle cx="40" cy="63" r="4.2" fill="#271a45"/><circle cx="51" cy="63" r="4.2" fill="#271a45"/><path d="m45.5 69-3 4h6z" fill="#271a45"/></svg>`;
+  }
+
+  function bookMarkup() {
+    return `
+      <svg class="hm-book-art" viewBox="0 0 400 140" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="hmBookCover" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#b35cff"/><stop offset="1" stop-color="#5a1fb8"/>
+          </linearGradient>
+          <linearGradient id="hmBookPageL" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="#d9c6ff"/><stop offset=".55" stop-color="#f4eeff"/><stop offset=".92" stop-color="#e6dbff"/><stop offset="1" stop-color="#b9a3ee"/>
+          </linearGradient>
+          <linearGradient id="hmBookPageR" x1="1" y1="0" x2="0" y2="0">
+            <stop offset="0" stop-color="#d9c6ff"/><stop offset=".55" stop-color="#f4eeff"/><stop offset=".92" stop-color="#e6dbff"/><stop offset="1" stop-color="#b9a3ee"/>
+          </linearGradient>
+          <linearGradient id="hmBookEdge" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c8b4f5"/>
+          </linearGradient>
+        </defs>
+        <path d="M4 124 L40 30 Q120 22 200 40 Q280 22 360 30 L396 124 Q300 116 214 128 L200 136 L186 128 Q100 116 4 124Z" fill="url(#hmBookCover)" stroke="#e7b6ff" stroke-width="2.5"/>
+        <path d="M16 114 L50 24 Q125 16 200 33 L200 126 Q110 108 16 114Z" fill="url(#hmBookEdge)" opacity=".9"/>
+        <path d="M384 114 L350 24 Q275 16 200 33 L200 126 Q290 108 384 114Z" fill="url(#hmBookEdge)" opacity=".9"/>
+        <path d="M24 106 L56 18 Q128 8 200 26 L200 120 Q112 101 24 106Z" fill="url(#hmBookPageL)"/>
+        <path d="M376 106 L344 18 Q272 8 200 26 L200 120 Q288 101 376 106Z" fill="url(#hmBookPageR)"/>
+        <path d="M200 26 L200 120" stroke="#9a7fdc" stroke-width="2" opacity=".7"/>
+        <path d="M20 110 Q110 104 200 124 Q290 104 380 110" fill="none" stroke="#a98ae6" stroke-width="1.4" opacity=".75"/>
+        <path d="M17 114 Q108 108 200 128 Q292 108 383 114" fill="none" stroke="#a98ae6" stroke-width="1.2" opacity=".6"/>
+      </svg>`;
+  }
+
+  const TROPHY_MILESTONES = [
+    ["coin", 100],
+    ["gem", 250],
+    ["rewards", 500],
+    ["rewards", 750],
+    ["rewards", 1000]
+  ];
+
+  function trophyProgress(trophies) {
+    const value = Math.max(0, Number(trophies) || 0);
+    const last = TROPHY_MILESTONES.length - 1;
+    if (value <= TROPHY_MILESTONES[0][1]) return 0;
+    for (let i = 0; i < last; i += 1) {
+      const from = TROPHY_MILESTONES[i][1];
+      const to = TROPHY_MILESTONES[i + 1][1];
+      if (value < to) return (i + (value - from) / (to - from)) / last;
+    }
+    return 1;
+  }
+
+  function trophyRoadMarkup(trophies) {
+    const value = Math.max(0, Number(trophies) || 0);
+    return `
+      <span class="hm-trophy-track" aria-hidden="true">
+        <span class="hm-trophy-track-fill" style="width:${(trophyProgress(value) * 100).toFixed(2)}%"></span>
+      </span>
+      ${TROPHY_MILESTONES.map(([icon, threshold]) => `
+        <span class="hm-milestone ${value >= threshold ? "is-active" : ""}" data-threshold="${threshold}">
+          <span class="hm-milestone-icon"><img src="/${icon}.png" alt="" draggable="false"></span>
+          <i></i>
+          <small>${threshold}</small>
+        </span>
+      `).join("")}`;
+  }
+
+  function progressionState() {
+    try {
+      return window.PtitBacProgression?.state?.() || null;
+    } catch {
+      return null;
+    }
+  }
+
+  function refreshHomeProgress() {
+    const progress = progressionState();
+    if (!progress) return;
+
+    const level = document.querySelector(".home-mobile .hm-level");
+    const label = `Niv. ${progress.level}`;
+    if (level && level.textContent !== label) level.textContent = label;
+    level?.setAttribute("aria-label", `Niveau ${progress.level}`);
+
+    const fill = document.querySelector(".home-mobile .ptb-home-xp-fill");
+    if (fill) fill.style.width = `${progress.progressPercent}%`;
+
+    const road = document.getElementById("homeTrophyRoad");
+    if (road) {
+      const trophies = Math.max(0, Number(progress.trophies) || 0);
+      road.closest(".hm-trophies")?.setAttribute("aria-label", `La voie des trophées : ${trophies} trophée(s)`);
+      const track = road.querySelector(".hm-trophy-track-fill");
+      if (track) track.style.width = `${(trophyProgress(trophies) * 100).toFixed(2)}%`;
+      road.querySelectorAll(".hm-milestone").forEach(node => {
+        node.classList.toggle("is-active", trophies >= Number(node.dataset.threshold));
+      });
+    }
   }
 
   function chevronIcon() {
@@ -495,46 +628,36 @@
         <b>${label}</b>
       </button>`;
 
-    const milestones = [
-      ["coin", "100", "is-active"],
-      ["gem", "250", "is-active"],
-      ["rewards", "500", ""],
-      ["rewards", "750", ""],
-      ["rewards", "1000", ""]
-    ];
+    const progress = progressionState();
+    const levelLabel = progress ? `Niv. ${progress.level}` : "Niv. —";
+    const xpPercent = progress ? progress.progressPercent : 0;
 
     setScreen(`
-      <main class="home-mobile">
+      <main class="home-mobile hm-v4">
         <header class="hm-header">
           <button id="homePlaqueAvatar" class="hm-profile" type="button" aria-label="Mon profil">
             <span class="hm-avatar">${homeAvatarMarkup(avatar)}</span>
             <span class="hm-profile-copy">
               <b>${escapeHtml(profile.name || "Mon profil")}</b>
-              <small title="Système de niveau à venir">Niv. —</small>
+              <small class="hm-level" aria-label="Niveau">${levelLabel}</small>
+              <span class="ptb-home-xp-bar" role="progressbar" aria-label="Progression du niveau" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(xpPercent)}"><i class="ptb-home-xp-fill" style="width:${xpPercent}%"></i></span>
             </span>
           </button>
-
-          <button
-            id="homeLevelsOpen"
-            type="button"
-            aria-label="Ouvrir la page des niveaux"
-            style="position:absolute;left:0;top:38px;width:168px;height:68px;padding:0;border:0;background:transparent;z-index:35;opacity:0;pointer-events:auto;touch-action:manipulation;"
-          ></button>
 
           <div class="hm-resources" aria-label="Mes ressources">
             <button id="homePlaqueLivesBtn" type="button" aria-label="Mes vies">
               ${img("heart")}
-              <b id="homePlaqueLives" style="font-size:.832rem">${lives}/${maxLives}</b>
+              <b id="homePlaqueLives">${lives}/${maxLives}</b>
             </button>
 
             <button id="homePlaqueCoinsBtn" type="button" aria-label="Mes pièces">
               ${img("coin")}
-              <b id="homePlaqueCoins" style="font-size:.8rem">${coins}</b>
+              <b id="homePlaqueCoins">${coins}</b>
             </button>
 
             <button id="homeGemButton" type="button" aria-label="Mes gemmes">
               ${img("gem")}
-              <b id="homeGems" style="font-size:.832rem">${Math.max(0, Number(eco.gems) || 0)}</b>
+              <b id="homeGems">${Math.max(0, Number(eco.gems) || 0)}</b>
             </button>
           </div>
 
@@ -545,7 +668,6 @@
             aria-label="Ouvrir le menu"
             aria-expanded="false"
             aria-controls="homeMenu"
-            style="position:relative"
           >
             <span></span><span></span><span></span>
             <i
@@ -574,9 +696,10 @@
 
         <section class="hm-hero" aria-label="P’tit Bac">
           <div class="hm-letters" aria-hidden="true">
-            <span>A</span><span>C</span><span>E</span><span>B</span>
+            <span>A</span><span>C</span><span>B</span><span>E</span>
           </div>
 
+          <div class="hm-stage">
           <nav class="hm-side hm-left" aria-label="Activités">
             ${side("homeQuests", "task", "Quêtes", true)}
             ${side("homePlaqueShop", "shop", "Magasin")}
@@ -595,30 +718,33 @@
               src="/ptitbac.logo.png"
               alt="P’tit Bac"
               fetchpriority="high"
+              draggable="false"
             >
           </div>
 
           <div class="hm-book" aria-hidden="true">
-            <span>ANIMAL<br>PAYS<br>PRÉNOM</span>
-            <span>OBJET<br>MÉTIER<br>COULEUR</span>
+            ${bookMarkup()}
+            <span class="hm-book-page is-left">ANIMAL<br>PAYS<br>PRÉNOM</span>
+            <span class="hm-book-page is-right">OBJET<br>MÉTIER<br>COULEUR</span>
+          </div>
           </div>
         </section>
 
-        <section class="hm-modes hm-modes-v3" aria-labelledby="homeModesTitle">
+        <section class="hm-modes" aria-labelledby="homeModesTitle">
           <h1 id="homeModesTitle"><span aria-hidden="true">✦</span>Choisis ton mode de jeu<span aria-hidden="true">✦</span></h1>
           <div class="hm-mode-grid">
-            <button id="homePlaqueQuick" class="hm-quick" type="button">
-              ${img("lightning")}
-              <b>Classique ${chevronIcon()}</b>
-              <span class="hm-quick-lives"><span><strong id="homeQuickLives">${lives}</strong> vie(s) restante(s)</span></span>
+            <button id="homePlaqueQuick" class="hm-mode hm-quick" type="button">
+              <span class="hm-mode-icon">${img("lightning")}</span>
+              <b>Classique</b>
+              <small id="homeQuickStatus" hidden></small>
             </button>
-            <button id="homeBomb" class="hm-bomb" type="button" aria-label="Mode Bombe">
-              <svg class="hm-bomb-icon" viewBox="0 0 100 100" aria-hidden="true"><defs><radialGradient id="hmBombBody" cx="30%" cy="24%"><stop stop-color="#ad8aff"/><stop offset=".45" stop-color="#6043a4"/><stop offset="1" stop-color="#21133d"/></radialGradient></defs><path d="M61 26Q56 8 78 15" fill="none" stroke="#ffbd57" stroke-width="5"/><path d="m81 3 3 10 11-3-7 9 8 7-12-2-5 12-2-13-12-3 12-3z" fill="#ffde5b" stroke="#ff9026" stroke-width="2"/><path d="m52 23 14 5-4 13-14-5z" fill="#41305d" stroke="#c49cff" stroke-width="2"/><circle cx="47" cy="61" r="32" fill="url(#hmBombBody)" stroke="#c5a4ff" stroke-width="2"/><ellipse cx="34" cy="45" rx="9" ry="5" fill="#eee3ff" opacity=".7" transform="rotate(-35 34 45)"/><path d="M34 65a13 13 0 1 1 26 0q0 8-7 10v6H41v-6q-7-2-7-10" fill="#cbb2ff"/><circle cx="42" cy="64" r="4" fill="#35234f"/><circle cx="53" cy="64" r="4" fill="#35234f"/><path d="m47 70-3 4h6z" fill="#35234f"/></svg>
-              <b>Bombe ${chevronIcon()}</b>
+            <button id="homeBomb" class="hm-mode hm-bomb" type="button" aria-label="Mode Bombe">
+              <span class="hm-mode-icon">${bombIcon()}</span>
+              <b>Bombe</b>
             </button>
-            <button class="hm-coming" type="button" disabled aria-label="Nouveau mode à venir">
-              ${img("join")}
-              <b><span>À venir</span></b>
+            <button class="hm-mode hm-coming" type="button" disabled aria-label="Nouveau mode à venir">
+              <span class="hm-mode-icon">${lockIcon()}</span>
+              <b>À venir</b>
             </button>
           </div>
           <div class="hm-room-actions">
@@ -638,27 +764,17 @@
             <b class="hm-trophies-title">
               ${img("scoreboard-trophy")}
               <span>La voie des trophées</span>
-              ${chevronIcon()}
             </b>
 
-            <div class="hm-milestones" aria-hidden="true">
-              <div class="hm-trophy-track">
-                <span class="hm-trophy-track-fill"></span>
-              </div>
-
-              ${milestones.map(([icon, value, state]) => `
-                <span class="${state}">
-                  <span class="hm-milestone-icon">${img(icon)}</span>
-                  <i></i>
-                  <small>${value}</small>
-                </span>
-              `).join("")}
-            </div>
+            <span class="hm-milestones" id="homeTrophyRoad">
+              ${trophyRoadMarkup(progress?.trophies)}
+            </span>
           </button>
 
-          <button id="homeInventory" class="hm-inventory" type="button">
+          <button id="homeInventory" class="hm-inventory" type="button" aria-label="Inventaire">
             ${img("inventaire")}
-            <b>Inventaire ${chevronIcon()}</b>
+            <b>Inventaire</b>
+            ${chevronIcon()}
           </button>
         </section>
 
@@ -672,18 +788,6 @@
     `);
 
     bindHomeGameActions();
-
-    document.getElementById("homeLevelsOpen")?.addEventListener("click", event => {
-      event.preventDefault();
-      event.stopPropagation();
-
-      if (window.PtitBacProgression?.openLevels) {
-        window.PtitBacProgression.openLevels(event.currentTarget);
-        return;
-      }
-
-      toast("Page des niveaux indisponible pour le moment.");
-    });
 
     const menu = document.getElementById("homeMenu");
     const trigger = document.getElementById("homeMenuButton");
