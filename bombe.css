@@ -423,10 +423,10 @@ html.ptb-bomb-open body { overflow: hidden; }
 }
 .pbb-orbit.is-hidden { opacity: 0; }
 .pbb-arrow {
-  /* Queue juste après l'anneau jaune (~13 % du centre), pointe à ~25 % :
-     elle reste dans la zone centrale et ne touche jamais les cartes. */
-  position: absolute; left: 50%; top: 24%;
-  width: 9.6%; height: auto;
+  /* Taille d'origine (15 %) ; la queue part de derrière la bombe pour que
+     la flèche reste collée au centre, pointe à ~27 % : hors des cartes. */
+  position: absolute; left: 50%; top: 21.5%;
+  width: 15%; height: auto;
   transform: translateX(-50%);
   filter: drop-shadow(0 0 5px rgba(255, 190, 40, .75));
 }

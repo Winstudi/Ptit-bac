@@ -542,5 +542,5 @@ test("mode Bombe : décor continu entre les tours, fumée d'explosion, flèche p
   }
   assert.match(js, /class="pbb-smoke"/);
   assert.match(css, /@keyframes pbb-smoke/);
-  assert.match(css, /\.pbb-arrow \{[\s\S]*?top: 24%;[\s\S]*?width: 9\.6%;/);
+  assert.match(css, /\.pbb-arrow \{[\s\S]*?top: 21\.5%;[\s\S]*?width: 15%;/);
 });
