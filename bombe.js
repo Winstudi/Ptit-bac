@@ -129,18 +129,47 @@
     return `<span class="pbb-hearts" aria-label="${player.lives} vie(s)">${html}</span>`;
   }
 
-  function header(extra = "") {
+  /** Pièces et gemmes réelles du joueur (même source que l'accueil). */
+  function wallet() {
+    let eco = null;
+    try { eco = window.PtitBacEconomy?.state?.(); } catch {}
+    let coins = Number(eco?.coins);
+    if (!Number.isFinite(coins)) {
+      try { coins = Number(session?.walletBalance); } catch { coins = 0; }
+    }
+    return {
+      coins: Math.max(0, Math.floor(Number(coins) || 0)),
+      gems: Math.max(0, Math.floor(Number(eco?.gems) || 0))
+    };
+  }
+
+  function formatCount(value) {
+    return Number(value || 0).toLocaleString("fr-FR").replace(/\u202f/g, " ");
+  }
+
+  function header() {
+    const money = wallet();
     return `
       <header class="pbb-header">
         <button class="pbb-back" id="pbbBack" type="button" aria-label="Quitter le mode Bombe">
-          <img src="/back-arrow.png" alt="">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
         <div class="pbb-brand">
-          <img src="/ptitbac.logo.png" alt="P’tit Bac">
+          <img class="pbb-brand-logo" src="/ptitbac.logo.png" alt="P’tit Bac">
           <span class="pbb-brand-tag">BOMBE<img src="/bombe-bomb.png" alt=""></span>
         </div>
-        ${extra || '<span class="pbb-header-spacer"></span>'}
+        <div class="pbb-wallet" aria-label="Ton portefeuille">
+          <span class="pbb-wallet-pill"><img src="/coin.png" alt=""><b data-pbb-coins>${formatCount(money.coins)}</b><span class="pbb-sr">pièces</span></span>
+          <span class="pbb-wallet-pill"><img src="/gem.png" alt=""><b data-pbb-gems>${formatCount(money.gems)}</b><span class="pbb-sr">gemmes</span></span>
+        </div>
       </header>`;
+  }
+
+  function refreshWallet() {
+    if (!root) return;
+    const money = wallet();
+    root.querySelectorAll("[data-pbb-coins]").forEach(node => { node.textContent = formatCount(money.coins); });
+    root.querySelectorAll("[data-pbb-gems]").forEach(node => { node.textContent = formatCount(money.gems); });
   }
 
   function renderQuickLobby() {
@@ -203,10 +232,11 @@
 
     mount().innerHTML = `
       <main class="pbb-screen pbb-lobby">
-        ${header(`<button class="pbb-code" id="pbbCopy" type="button" aria-label="Copier le code">${esc(state.code)}<small>Copier</small></button>`)}
+        ${header()}
         <section class="pbb-lobby-head">
           <h1>Salon Bombe</h1>
-          <p>Partage le code <b>${esc(state.code)}</b> à tes amis · ${state.players.length}/${state.maxPlayers} joueurs</p>
+          <button class="pbb-code" id="pbbCopy" type="button" aria-label="Copier le code ${esc(state.code)}">${esc(state.code)}<small>Copier</small></button>
+          <p>Partage ce code à tes amis · ${state.players.length}/${state.maxPlayers} joueurs</p>
         </section>
         <ul class="pbb-lobby-list">
           ${players}
@@ -233,14 +263,51 @@
     });
   }
 
-  function seatStyle(index, count) {
-    const angle = -90 + (360 / count) * index;
-    const rad = angle * Math.PI / 180;
-    const radius = 40; // % de l'arène
-    return {
-      angle,
-      css: `left:${50 + radius * Math.cos(rad)}%;top:${50 + radius * Math.sin(rad)}%`
-    };
+  /*
+   * Placement en cercle : les joueurs sont répartis régulièrement, le
+   * premier en haut, puis dans le sens des aiguilles d'une montre (c'est
+   * l'ordre de passage de la bombe). Rayon et taille des cartes en % de
+   * l'arène carrée : rien ne déborde, de 2 à 8 joueurs.
+   */
+  const SEAT_RADIUS = 39;
+
+  function seatSize(count) {
+    if (count <= 3) return 19;
+    if (count <= 5) return 17.5;
+    if (count <= 6) return 16.5;
+    return 15.5;
+  }
+
+  /** Angle d'un siège, en degrés, 0 = en haut, sens horaire. */
+  function seatAngle(index, count) {
+    return (360 / Math.max(1, count)) * index;
+  }
+
+  function seatPosition(index, count) {
+    const rad = (seatAngle(index, count) - 90) * Math.PI / 180;
+    return { x: 50 + SEAT_RADIUS * Math.cos(rad), y: 50 + SEAT_RADIUS * Math.sin(rad) };
+  }
+
+  // Rotation cumulée de la flèche : elle tourne toujours dans le sens du jeu.
+  let arrowTurn = null;
+
+  function nextArrowTurn(targetAngle) {
+    if (arrowTurn === null) return targetAngle;
+    let turn = targetAngle;
+    while (turn < arrowTurn - 0.5) turn += 360;
+    // Même joueur (bombe gardée) : pas de tour complet.
+    return turn;
+  }
+
+  function animateArrow(orbit, from, to) {
+    if (!orbit) return;
+    orbit.style.transform = `rotate(${to}deg)`;
+    if (from === null || from === to || !orbit.animate) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    orbit.animate(
+      [{ transform: `rotate(${from}deg)` }, { transform: `rotate(${to}deg)` }],
+      { duration: Math.min(1100, 420 + (to - from) * 1.6), easing: "cubic-bezier(.25,.9,.3,1.08)" }
+    );
   }
 
   function eventLine() {
@@ -259,14 +326,14 @@
   function renderGame() {
     const count = state.players.length;
     const holder = state.players.find(player => player.id === state.holderId);
+    const holderIndex = state.players.findIndex(player => player.id === state.holderId);
     const mine = state.holderId === me.playerId;
     const event = state.lastEvent || {};
     const exploding = event.type === "explode" && !state.holderId;
-    let arrowAngle = 0;
+    const size = seatSize(count);
 
     const seats = state.players.map((player, index) => {
-      const seat = seatStyle(index, count);
-      if (player.id === state.holderId) arrowAngle = seat.angle + 90;
+      const at = seatPosition(index, count);
       const classes = [
         "pbb-seat",
         player.id === state.holderId ? "is-holder" : "",
@@ -276,8 +343,7 @@
         exploding && event.playerId === player.id ? "is-hit" : ""
       ].join(" ");
       return `
-        <div class="${classes}" style="${seat.css}">
-          ${player.id === state.holderId ? '<span class="pbb-crown" aria-hidden="true">♛</span>' : ""}
+        <div class="${classes}" style="left:${at.x}%;top:${at.y}%">
           <span class="pbb-seat-avatar">${avatar(player)}</span>
           <strong>${esc(player.name)}</strong>
           ${hearts(player)}
@@ -289,26 +355,43 @@
       ? (exploding ? "💥 BOUM !" : "La bombe arrive…")
       : mine ? "" : `${holder.name} cherche${typed ? ` : « ${typed} »` : "…"}`;
 
+    const previousTurn = arrowTurn;
+    const targetTurn = holderIndex >= 0 ? nextArrowTurn(seatAngle(holderIndex, count)) : arrowTurn;
+
     mount().innerHTML = `
       <main class="pbb-screen pbb-game ${mine ? "is-my-turn" : ""} ${exploding ? "is-exploding" : ""}">
-        ${header(`<span class="pbb-code is-static">${esc(state.code)}</span>`)}
-        <section class="pbb-arena" aria-label="Joueurs">
-          <div class="pbb-ring"></div>
+        ${header()}
+        <section class="pbb-arena" style="--seat:${size}%" aria-label="Joueurs">
+          <div class="pbb-ring" aria-hidden="true"></div>
           ${seats}
-          <div class="pbb-core">
-            ${holder ? `<img class="pbb-arrow" src="/bombe-arrow.png" alt="" style="--arrow:${arrowAngle}deg">` : ""}
-            <div class="pbb-bomb-wrap ${state.checking ? "is-checking" : ""}">
-              <img class="pbb-bomb" src="/bombe-bomb.png" alt="Bombe">
-              ${exploding ? '<span class="pbb-blast" aria-hidden="true"></span>' : ""}
-            </div>
+          <div class="pbb-core" aria-hidden="true">
+            <svg class="pbb-core-rings" viewBox="0 0 100 100">
+              <circle cx="50" cy="50" r="48" class="pbb-core-outer"/>
+              <circle cx="50" cy="50" r="33" class="pbb-core-inner"/>
+              <path d="M17 50a33 33 0 0 0 33 33" class="pbb-core-arc"/>
+              <path d="M76 26a33 33 0 0 1 7 20" class="pbb-core-arc is-small"/>
+            </svg>
+          </div>
+          <div class="pbb-orbit ${holder ? "" : "is-hidden"}" aria-hidden="true">
+            <img class="pbb-arrow" src="/bombe-arrow.png" alt="">
+          </div>
+          <div class="pbb-bomb-wrap ${state.checking ? "is-checking" : ""}">
+            <img class="pbb-bomb" src="/bombe-bomb.png" alt="Bombe">
+            <span class="pbb-fuse" aria-hidden="true">
+              <i class="pbb-flame"></i>
+              <i class="pbb-spark s1"></i><i class="pbb-spark s2"></i><i class="pbb-spark s3"></i>
+              <i class="pbb-spark s4"></i><i class="pbb-spark s5"></i><i class="pbb-spark s6"></i>
+            </span>
+            ${exploding ? '<span class="pbb-blast"></span>' : ""}
           </div>
         </section>
 
         <section class="pbb-prompt" aria-live="polite">
           <div class="pbb-prompt-cat">
             <small>Catégorie</small>
-            <strong><span aria-hidden="true">${state.category ? icon(state.category) : "…"}</span>${esc(state.category || "…")}</strong>
+            <strong><span class="pbb-prompt-icon" aria-hidden="true">${state.category ? icon(state.category) : "…"}</span>${esc(state.category || "…")}</strong>
           </div>
+          <span class="pbb-prompt-sep" aria-hidden="true"></span>
           <div class="pbb-prompt-letter">
             <small>Lettre</small>
             <b>${esc(state.letter || "?")}</b>
@@ -319,13 +402,21 @@
 
         <form class="pbb-answer" id="pbbForm" autocomplete="off">
           <input id="pbbInput" maxlength="40" autocomplete="off" autocapitalize="words" spellcheck="false"
-            placeholder="${mine ? `${esc(state.category || "Ta réponse")} en ${esc(state.letter)}…` : esc(waitingText)}"
+            placeholder="${mine ? "Écris ta réponse..." : esc(waitingText)}"
             value="${mine ? esc(draft) : ""}" ${mine && !state.checking ? "" : "disabled"} aria-label="Ta réponse">
           <button type="submit" id="pbbSend" ${mine && !state.checking ? "" : "disabled"} aria-label="Envoyer">
-            ${state.checking && mine ? '<span class="pbb-spinner"></span>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 21 3l-8.5 18-2.2-7.3L3 11.5Z" fill="currentColor"/></svg>'}
+            ${state.checking && mine ? '<span class="pbb-spinner"></span>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.6 2.4 2.9 10.1c-.8.3-.8 1.5.1 1.8l6.9 2.2 2.2 6.9c.3.9 1.5.9 1.8.1L21.6 2.4Z" fill="currentColor"/><path d="m21.6 2.4-11.7 11.7" stroke="#5b2bd9" stroke-width="1.6"/></svg>'}
           </button>
         </form>
       </main>`;
+
+    // Flèche : part de sa position précédente et tourne jusqu'au porteur.
+    if (holderIndex >= 0) {
+      animateArrow(root.querySelector(".pbb-orbit"), previousTurn, targetTurn);
+      arrowTurn = targetTurn;
+    } else if (arrowTurn !== null) {
+      root.querySelector(".pbb-orbit").style.transform = `rotate(${arrowTurn}deg)`;
+    }
 
     root.querySelector("#pbbBack").onclick = () => {
       if (confirm("Quitter la partie ? Tu seras éliminé.")) leave();
@@ -515,6 +606,8 @@
         if (event.playerId === me.playerId) navigator.vibrate?.([120, 60, 220]);
       } else if (event.type === "bomb") {
         draft = "";
+      } else if (event.type === "start") {
+        arrowTurn = null;
       } else if (event.type === "finished" && next.winnerId === me.playerId) {
         sounds.win();
       }
@@ -555,6 +648,8 @@
     if (typeof socket === "undefined") return;
     socket.on("bomb:state", onState);
     socket.on("bomb:typing", onTyping);
+    socket.on("economy:update", () => setTimeout(refreshWallet, 0));
+    socket.on("wallet:update", () => setTimeout(refreshWallet, 0));
     socket.on("bomb:kicked", () => {
       say("Tu as été retiré du salon Bombe.");
       clearSession();

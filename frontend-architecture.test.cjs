@@ -506,3 +506,17 @@ test("une phase inconnue n'entraîne pas de boucle render() ↔ renderHome()", (
   assert.match(body, /switch \(session\.state\.phase\)/);
   assert.doesNotMatch(body, /default:\s*return renderHome\(\)/);
 });
+
+test("mode Bombe : pas de couronne sur les cartes, bombe stable, mèche animée, flèche liée aux joueurs", () => {
+  const js = read("bombe.js");
+  const css = read("bombe.css");
+  assert.doesNotMatch(js, /pbb-crown/);
+  assert.doesNotMatch(css, /pbb-wobble/);
+  assert.match(css, /\.pbb-bomb \{[\s\S]*?animation: pbb-glow/);
+  assert.match(js, /class="pbb-fuse"/);
+  assert.match(css, /@keyframes pbb-spark/);
+  // La flèche tourne vers l'angle réel du siège du porteur.
+  assert.match(js, /nextArrowTurn\(seatAngle\(holderIndex, count\)\)/);
+  assert.match(js, /data-pbb-coins/);
+  assert.match(js, /data-pbb-gems/);
+});
