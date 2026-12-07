@@ -520,3 +520,13 @@ test("mode Bombe : pas de couronne sur les cartes, bombe stable, mèche animée,
   assert.match(js, /data-pbb-coins/);
   assert.match(js, /data-pbb-gems/);
 });
+
+test("mode Bombe : anneau sur le vrai chronomètre et explosion jouée une seule fois", () => {
+  const js = read("bombe.js");
+  const server = read("bomb-mode.js");
+  assert.match(server, /fuseEndsAt: room\.phase === "playing" && room\.holderId \? room\.fuseEndsAt : 0/);
+  assert.match(js, /state\.fuseEndsAt - \(Date\.now\(\) \+ clockOffset\)/);
+  assert.match(js, /blastKey !== lastBlastKey/);
+  assert.match(js, /pbb-out-tag/);
+  assert.doesNotMatch(read("bombe.css"), /pbb-wobble|\.pbb-bomb[^{]*\{[^}]*rotate/);
+});

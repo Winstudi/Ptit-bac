@@ -108,6 +108,8 @@
 
   function unmount() {
     clearInterval(countdownTimer);
+    if (timerFrame) cancelAnimationFrame(timerFrame);
+    timerFrame = 0;
     root?.remove();
     root = null;
     document.documentElement.classList.remove("ptb-bomb-open");
@@ -323,6 +325,137 @@
     return "";
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Anneau du compte à rebours (chronomètre réel du serveur)            */
+
+  const TIMER_RADIUS = 23;                       // en unités du SVG central
+  const TIMER_LENGTH = 2 * Math.PI * TIMER_RADIUS;
+  let clockOffset = 0;                           // heure serveur - heure locale
+  let timerFrame = 0;
+
+  function fuseFraction() {
+    if (!state || state.phase !== "playing" || !state.fuseEndsAt || !state.fuseMs) return 0;
+    const left = state.fuseEndsAt - (Date.now() + clockOffset);
+    return Math.max(0, Math.min(1, left / state.fuseMs));
+  }
+
+  function paintTimer() {
+    timerFrame = 0;
+    const ring = root?.querySelector(".pbb-timer-fill");
+    if (!ring) return;
+    const fraction = fuseFraction();
+    ring.style.strokeDashoffset = String(TIMER_LENGTH * (1 - fraction));
+    root.querySelector(".pbb-timer")?.classList.toggle("is-low", fraction > 0 && fraction < 0.25);
+    if (fraction > 0) timerFrame = requestAnimationFrame(paintTimer);
+  }
+
+  function startTimer() {
+    if (timerFrame) cancelAnimationFrame(timerFrame);
+    timerFrame = requestAnimationFrame(paintTimer);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Séquence d'explosion : vol vers le joueur, explosion, retour        */
+  /* L'événement vient du serveur (une seule fois par bombe) ; le client */
+  /* ne fait que le représenter.                                          */
+
+  const FLY_MS = 460;
+  const BLAST_MS = 720;
+  const RETURN_MS = 460;
+  const SEQUENCE_MS = FLY_MS + BLAST_MS + RETURN_MS;
+  let blast = null;            // { key, victimId, eliminated, startedAt }
+  let lastBlastKey = "";
+
+  function blastPhase() {
+    if (!blast) return "none";
+    const t = Date.now() - blast.startedAt;
+    if (t < FLY_MS) return "flying";
+    if (t < FLY_MS + BLAST_MS) return "impact";
+    if (t < SEQUENCE_MS) return "return";
+    return "none";
+  }
+
+  function heartsMarkup(lives) {
+    return hearts({ lives });
+  }
+
+  function spawnExplosion(arena, at) {
+    const boom = document.createElement("div");
+    boom.className = "pbb-explosion";
+    boom.style.left = `${at.x}%`;
+    boom.style.top = `${at.y}%`;
+    const colors = ["#ffd23f", "#ff5ad8", "#a36bff", "#fff3a0", "#ff8a1a"];
+    let particles = "";
+    for (let i = 0; i < 18; i += 1) {
+      const angle = (360 / 18) * i + Math.random() * 14;
+      const distance = 42 + Math.random() * 52;
+      const rad = angle * Math.PI / 180;
+      particles += `<i style="--dx:${(Math.cos(rad) * distance).toFixed(1)}px;--dy:${(Math.sin(rad) * distance).toFixed(1)}px;--c:${colors[i % colors.length]};--s:${(4 + Math.random() * 5).toFixed(1)}px;--d:${(380 + Math.random() * 260).toFixed(0)}ms"></i>`;
+    }
+    boom.innerHTML = `<span class="pbb-explosion-flash"></span><span class="pbb-explosion-wave"></span><span class="pbb-explosion-core"></span>${particles}`;
+    arena.appendChild(boom);
+    setTimeout(() => boom.remove(), BLAST_MS + 200);
+  }
+
+  function playExplosion() {
+    const arena = root?.querySelector(".pbb-arena");
+    const wrap = root?.querySelector(".pbb-bomb-wrap");
+    const index = state.players.findIndex(player => player.id === blast.victimId);
+    if (!arena || !wrap || index < 0) return;
+
+    const at = seatPosition(index, state.players.length);
+    const size = arena.getBoundingClientRect().width;
+    const dx = ((at.x - 50) / 100) * size;
+    const dy = ((at.y - 50) / 100) * size;
+    const base = "translate(-49.5%, -66.8%)";
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const card = () => root?.querySelectorAll(".pbb-seat")[index];
+    const victim = () => state.players[index];
+    const key = blast.key;
+
+    if (wrap.animate && !reduce) {
+      wrap.animate([
+        { transform: `${base} translate(0, 0) scale(1)` },
+        { transform: `${base} translate(${dx * 0.55}px, ${dy * 0.55 - 14}px) scale(1.08)`, offset: 0.55 },
+        { transform: `${base} translate(${dx}px, ${dy}px) scale(.82)` }
+      ], { duration: FLY_MS, easing: "cubic-bezier(.45,0,.75,.45)", fill: "forwards" });
+    }
+
+    // Impact : explosion sur la carte, carte grisée, vie retirée à l'écran.
+    setTimeout(() => {
+      if (blast?.key !== key || !root) return;
+      wrap.classList.add("is-gone");
+      spawnExplosion(arena, at);
+      sounds.boom();
+      if (blast.victimId === me.playerId) navigator.vibrate?.([120, 60, 220]);
+      const node = card();
+      if (node) {
+        node.classList.add("is-hit");
+        node.querySelector(".pbb-hearts")?.replaceWith(
+          Object.assign(document.createElement("span"), { innerHTML: heartsMarkup(victim()?.lives || 0) }).firstElementChild
+        );
+      }
+    }, FLY_MS);
+
+    // Retour de la bombe au centre ; la carte reprend ses couleurs ou reste éliminée.
+    setTimeout(() => {
+      if (blast?.key !== key || !root) return;
+      const node = card();
+      if (node) {
+        node.classList.remove("is-hit");
+        if (victim()?.eliminated) node.classList.add("is-out");
+      }
+      wrap.classList.remove("is-gone");
+      if (wrap.animate && !reduce) {
+        wrap.getAnimations?.().forEach(animation => animation.cancel());
+        wrap.animate([
+          { transform: `${base} translate(${dx}px, ${dy}px) scale(.2)`, opacity: 0 },
+          { transform: `${base} translate(0, 0) scale(1)`, opacity: 1 }
+        ], { duration: RETURN_MS, easing: "cubic-bezier(.2,.9,.3,1.15)" });
+      }
+    }, FLY_MS + BLAST_MS);
+  }
+
   function renderGame() {
     const count = state.players.length;
     const holder = state.players.find(player => player.id === state.holderId);
@@ -332,21 +465,36 @@
     const exploding = event.type === "explode" && !state.holderId;
     const size = seatSize(count);
 
+    // Nouvelle explosion annoncée par le serveur : on la joue une seule fois.
+    const blastKey = exploding ? `${event.bombId}:${event.at}` : "";
+    const freshBlast = exploding && blastKey !== lastBlastKey;
+    if (freshBlast) {
+      lastBlastKey = blastKey;
+      blast = { key: blastKey, victimId: event.playerId, eliminated: !!event.eliminated, startedAt: Date.now() };
+    }
+    const phase = exploding ? blastPhase() : "none";
+
     const seats = state.players.map((player, index) => {
       const at = seatPosition(index, count);
+      const isVictim = phase !== "none" && blast?.victimId === player.id;
+      // Avant l'impact, la carte du joueur touché montre encore son état d'avant.
+      const shown = isVictim && phase === "flying"
+        ? { ...player, lives: Math.min(Number(state.startLives || 3), player.lives + 1), eliminated: false }
+        : player;
       const classes = [
         "pbb-seat",
         player.id === state.holderId ? "is-holder" : "",
-        player.eliminated ? "is-out" : "",
+        shown.eliminated && !(isVictim && phase === "impact") ? "is-out" : "",
         !player.connected ? "is-offline" : "",
         player.id === me.playerId ? "is-me" : "",
-        exploding && event.playerId === player.id ? "is-hit" : ""
+        isVictim && phase === "impact" ? "is-hit" : ""
       ].join(" ");
       return `
         <div class="${classes}" style="left:${at.x}%;top:${at.y}%">
-          <span class="pbb-seat-avatar">${avatar(player)}</span>
+          <span class="pbb-seat-avatar">${avatar(shown)}</span>
           <strong>${esc(player.name)}</strong>
-          ${hearts(player)}
+          ${hearts(shown)}
+          ${shown.eliminated ? '<span class="pbb-out-tag">Éliminé</span>' : ""}
         </div>`;
     }).join("");
 
@@ -359,30 +507,62 @@
     const targetTurn = holderIndex >= 0 ? nextArrowTurn(seatAngle(holderIndex, count)) : arrowTurn;
 
     mount().innerHTML = `
-      <main class="pbb-screen pbb-game ${mine ? "is-my-turn" : ""} ${exploding ? "is-exploding" : ""}">
+      <main class="pbb-screen pbb-game ${mine ? "is-my-turn" : ""}">
         ${header()}
         <section class="pbb-arena" style="--seat:${size}%" aria-label="Joueurs">
           <div class="pbb-ring" aria-hidden="true"></div>
           ${seats}
           <div class="pbb-core" aria-hidden="true">
             <svg class="pbb-core-rings" viewBox="0 0 100 100">
-              <circle cx="50" cy="50" r="48" class="pbb-core-outer"/>
-              <circle cx="50" cy="50" r="33" class="pbb-core-inner"/>
-              <path d="M17 50a33 33 0 0 0 33 33" class="pbb-core-arc"/>
-              <path d="M76 26a33 33 0 0 1 7 20" class="pbb-core-arc is-small"/>
+              <defs>
+                <radialGradient id="pbbCoreGlow" cx="50%" cy="50%" r="50%">
+                  <stop offset="0" stop-color="#7b4dff" stop-opacity=".38"/>
+                  <stop offset=".55" stop-color="#3a1f9e" stop-opacity=".16"/>
+                  <stop offset="1" stop-color="#1a0d5a" stop-opacity="0"/>
+                </radialGradient>
+              </defs>
+              <circle cx="50" cy="50" r="49" fill="url(#pbbCoreGlow)"/>
+              <g class="pbb-deco-spin is-slow">
+                <circle cx="50" cy="50" r="47" class="pbb-deco-ticks"/>
+              </g>
+              <circle cx="50" cy="50" r="42" class="pbb-deco-outer"/>
+              <g class="pbb-deco-spin is-reverse">
+                <circle cx="50" cy="50" r="36" class="pbb-deco-segments"/>
+                <path d="M14 50a36 36 0 0 1 9-24" class="pbb-deco-arc is-pink"/>
+                <path d="M86 50a36 36 0 0 1-9 24" class="pbb-deco-arc is-pink"/>
+              </g>
+              <g class="pbb-deco-spin">
+                <path d="M50 20a30 30 0 0 1 26 15" class="pbb-deco-arc"/>
+                <path d="M50 80a30 30 0 0 1-26-15" class="pbb-deco-arc"/>
+              </g>
+              <circle cx="50" cy="50" r="27.5" class="pbb-deco-inner"/>
+              <g class="pbb-deco-dots">
+                ${Array.from({ length: 12 }, (_, i) => {
+                  const a = (i * 30 - 90) * Math.PI / 180;
+                  return `<circle cx="${(50 + 42 * Math.cos(a)).toFixed(2)}" cy="${(50 + 42 * Math.sin(a)).toFixed(2)}" r="${i % 3 === 0 ? 1.1 : .7}" style="animation-delay:${(i * 0.23).toFixed(2)}s"/>`;
+                }).join("")}
+              </g>
+              <g class="pbb-timer ${state.fuseEndsAt ? "" : "is-empty"}">
+                <circle cx="50" cy="50" r="${TIMER_RADIUS}" class="pbb-timer-track"/>
+                <circle cx="50" cy="50" r="${TIMER_RADIUS}" class="pbb-timer-fill"
+                  style="stroke-dasharray:${TIMER_LENGTH.toFixed(2)};stroke-dashoffset:${(TIMER_LENGTH * (1 - fuseFraction())).toFixed(2)}"
+                  transform="rotate(-90 50 50)"/>
+              </g>
             </svg>
+            <span class="pbb-motes"><i></i><i></i><i></i><i></i><i></i><i></i></span>
           </div>
           <div class="pbb-orbit ${holder ? "" : "is-hidden"}" aria-hidden="true">
             <img class="pbb-arrow" src="/bombe-arrow.png" alt="">
           </div>
-          <div class="pbb-bomb-wrap ${state.checking ? "is-checking" : ""}">
+          <div class="pbb-bomb-wrap ${state.checking ? "is-checking" : ""} ${phase === "impact" ? "is-gone" : ""} ${state.fuseEndsAt ? "is-lit" : ""}">
             <img class="pbb-bomb" src="/bombe-bomb.png" alt="Bombe">
             <span class="pbb-fuse" aria-hidden="true">
+              <i class="pbb-flame-outer"></i>
               <i class="pbb-flame"></i>
-              <i class="pbb-spark s1"></i><i class="pbb-spark s2"></i><i class="pbb-spark s3"></i>
-              <i class="pbb-spark s4"></i><i class="pbb-spark s5"></i><i class="pbb-spark s6"></i>
+              <i class="pbb-flame-core"></i>
+              ${Array.from({ length: 10 }, (_, i) => `<i class="pbb-spark" style="--a:${i * 36 - 70}deg;--r:${14 + (i * 7) % 12}px;--t:${(0.55 + (i * 0.13) % 0.5).toFixed(2)}s;--w:${(-(i * 0.17) % 0.9).toFixed(2)}s"></i>`).join("")}
+              <i class="pbb-ember e1"></i><i class="pbb-ember e2"></i><i class="pbb-ember e3"></i>
             </span>
-            ${exploding ? '<span class="pbb-blast"></span>' : ""}
           </div>
         </section>
 
@@ -409,6 +589,9 @@
           </button>
         </form>
       </main>`;
+
+    startTimer();
+    if (freshBlast) playExplosion();
 
     // Flèche : part de sa position précédente et tourne jusqu'au porteur.
     if (holderIndex >= 0) {
@@ -591,6 +774,7 @@
     if (!next || next.code !== me.code) return;
     const previous = state;
     state = next;
+    if (Number.isFinite(Number(next.serverNow))) clockOffset = Number(next.serverNow) - Date.now();
     const event = next.lastEvent;
 
     if (event && event.at !== lastEventAt) {
@@ -602,8 +786,7 @@
         sounds.refused();
         navigator.vibrate?.(60);
       } else if (event.type === "explode") {
-        sounds.boom();
-        if (event.playerId === me.playerId) navigator.vibrate?.([120, 60, 220]);
+        // Son et vibration au moment de l'impact (voir playExplosion).
       } else if (event.type === "bomb") {
         draft = "";
       } else if (event.type === "start") {

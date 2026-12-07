@@ -157,6 +157,9 @@ function createBombMode(io, {
       letter: room.letter,
       category: room.category,
       bombId: room.bombId,
+      // Chronomètre réel de la mèche (heure serveur), pour l'anneau du client.
+      fuseEndsAt: room.phase === "playing" && room.holderId ? room.fuseEndsAt : 0,
+      fuseMs: room.fuseMs || 0,
       passes: room.passes,
       checking: room.checking,
       usedCount: room.used.size,
@@ -244,7 +247,8 @@ function createBombMode(io, {
     room.holderId = holder.id;
     room.passes = 0;
     room.checking = false;
-    room.fuseEndsAt = now() + randomFuse();
+    room.fuseMs = randomFuse();
+    room.fuseEndsAt = now() + room.fuseMs;
     room.lastEvent = { type: "bomb", bombId: room.bombId, playerId: holder.id, at: now() };
 
     const bombId = room.bombId;
@@ -266,6 +270,7 @@ function createBombMode(io, {
   function explode(room, bombId) {
     if (room.phase !== "playing" || room.bombId !== bombId) return;
     clearTimers(room);
+    room.fuseEndsAt = 0;
     const victim = room.players.find(player => player.id === room.holderId);
     if (victim) {
       victim.lives = Math.max(0, victim.lives - 1);

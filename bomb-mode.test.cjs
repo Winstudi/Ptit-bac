@@ -115,11 +115,15 @@ test("la mèche finit par exploser, coûte une vie, et la partie se termine", as
   await alice.call("bomb:start", { code: created.code, playerId: created.playerId });
 
   await h.advance(3000);
+  const running = h.state();
+  assert.ok(running.fuseMs >= 15_000 && running.fuseMs <= 30_000, "durée réelle de la mèche transmise");
+  assert.equal(running.fuseEndsAt - running.serverNow, running.fuseMs, "l'anneau démarre plein");
   const victim = h.state().holderId;
   await h.advance(30_500);
   let s = h.state();
   assert.ok(["explode", "bomb"].includes(s.lastEvent.type));
   assert.equal(s.players.find(p => p.id === victim).lives, START_LIVES - 1);
+  assert.equal(s.players.reduce((sum, p) => sum + p.lives, 0), START_LIVES * 2 - 1, "une seule vie perdue par explosion");
 
   // Personne ne répond : les explosions s'enchaînent jusqu'au vainqueur.
   for (let i = 0; i < 20 && h.state().phase !== "finished"; i += 1) await h.advance(35_000);
