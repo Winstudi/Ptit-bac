@@ -21,8 +21,12 @@ test("la reconnexion renvoie les réponses de la manche au joueur uniquement", (
   const server = source("server.js");
   assert.match(server, /myAnswers: viewerRoundAnswers/);
   assert.match(server, /viewerPlayer\.answers\?\.\[room\.roundIndex\]/);
-  assert.match(source("app.js"), /syncLocalAnswersFromState/);
-  assert.match(source("app.js"), /overwrite:true/);
+  const app = source("app.js");
+  assert.match(app, /syncLocalAnswersFromState/);
+  // Les réponses du serveur complètent celles de l'appareil sans les écraser,
+  // et les réponses saisies pendant la coupure lui sont renvoyées.
+  assert.match(app, /syncLocalAnswersFromState\(res\.state,\s*\{\s*overwrite\s*:\s*false\s*\}\)/);
+  assert.match(app, /pendingAnswerUpdates\(res\.state/);
 });
 
 test("le chrono client se synchronise sur l'heure serveur", () => {
