@@ -43,6 +43,7 @@ function roomVoiceMap(code) {
 function roomVoiceRemove(io, socket, notify = true) {
   const code = String(socket.data.ptitVoiceCode || "").trim().toUpperCase();
   const playerId = String(socket.data.ptitVoicePlayerId || "").trim();
+  const voiceChannel = String(socket.data.ptitVoiceChannel || code);
   if (!code || !playerId) return;
 
   const peers = roomVoicePeers.get(code);
@@ -51,12 +52,13 @@ function roomVoiceRemove(io, socket, notify = true) {
     if (!peers.size) roomVoicePeers.delete(code);
 
     if (notify) {
-      socket.to(code).emit("room:voice:peer-left", { playerId });
+      socket.to(voiceChannel).emit("room:voice:peer-left", { playerId });
     }
   }
 
   delete socket.data.ptitVoiceCode;
   delete socket.data.ptitVoicePlayerId;
+  delete socket.data.ptitVoiceChannel;
 }
 
 function roomVoiceSafeSignal(value) {
@@ -123,16 +125,37 @@ function cleanRoomChatAvatar(value) {
     .slice(0, 120);
 }
 
+// Salons Bombe : appartenance fournie par bomb-mode.js (salons séparés,
+// diffusés sur le canal « bomb:CODE »).
+let bombRoomMembership = null;
+
 function roomChatMembership(socket, payload = {}) {
   const code = String(payload.code || "").trim().toUpperCase();
   const playerId = String(payload.playerId || "").trim();
 
   if (!code || !playerId) return null;
-  if (String(socket.data.code || "").trim().toUpperCase() !== code) return null;
-  if (String(socket.data.playerId || "").trim() !== playerId) return null;
-  if (!socket.rooms?.has(code)) return null;
 
-  return { code, playerId };
+  if (
+    String(socket.data.code || "").trim().toUpperCase() === code &&
+    String(socket.data.playerId || "").trim() === playerId &&
+    socket.rooms?.has(code)
+  ) {
+    return { code, playerId, channel: code, connectedPlayerIds: null };
+  }
+
+  const bomb = typeof bombRoomMembership === "function"
+    ? bombRoomMembership(socket, { code, playerId })
+    : null;
+  if (bomb && socket.rooms?.has(bomb.channel)) {
+    return {
+      code,
+      playerId,
+      channel: bomb.channel,
+      connectedPlayerIds: new Set(bomb.connectedPlayerIds || [])
+    };
+  }
+
+  return null;
 }
 
 function connectedRoomPlayerIds(io, code) {
@@ -149,11 +172,11 @@ function connectedRoomPlayerIds(io, code) {
   return ids;
 }
 
-function roomChatBucket(io, code, playerId) {
+function roomChatBucket(io, code, playerId, knownPlayerIds = null) {
   let bucket = roomChats.get(code);
 
   if (bucket) {
-    const currentPlayerIds = connectedRoomPlayerIds(io, code);
+    const currentPlayerIds = knownPlayerIds || connectedRoomPlayerIds(io, code);
     const sameRoomSession = [...currentPlayerIds].some(id =>
       bucket.playerIds.has(id)
     );
@@ -415,7 +438,8 @@ async function markRead(userId, friendId) {
   return q.rows;
 }
 
-function installChat(io) {
+function installChat(io, { bombMembership = null } = {}) {
+  bombRoomMembership = bombMembership;
 
   // Chat éphémère du salon. Il est séparé du chat privé entre amis,
   // ne dépend pas de PostgreSQL et ne persiste aucun message.
@@ -452,8 +476,9 @@ function installChat(io) {
       peers.set(membership.playerId, peer);
       socket.data.ptitVoiceCode = membership.code;
       socket.data.ptitVoicePlayerId = membership.playerId;
+      socket.data.ptitVoiceChannel = membership.channel;
 
-      socket.to(membership.code).emit("room:voice:peer-joined", {
+      socket.to(membership.channel).emit("room:voice:peer-joined", {
         playerId: peer.playerId,
         name: peer.name
       });
@@ -517,7 +542,7 @@ function installChat(io) {
         return cb({ ok: false, error: "Tu n’es plus dans ce salon." });
       }
 
-      const bucket = roomChatBucket(io, membership.code, membership.playerId);
+      const bucket = roomChatBucket(io, membership.code, membership.playerId, membership.connectedPlayerIds);
       cb({
         ok: true,
         roomCode: membership.code,
@@ -541,7 +566,7 @@ function installChat(io) {
         return cb({ ok: false, error: "Tu envoies des messages trop vite." });
       }
 
-      const bucket = roomChatBucket(io, membership.code, membership.playerId);
+      const bucket = roomChatBucket(io, membership.code, membership.playerId, membership.connectedPlayerIds);
       const message = {
         id: crypto.randomUUID(),
         roomCode: membership.code,
@@ -558,7 +583,7 @@ function installChat(io) {
       }
       bucket.updatedAt = Date.now();
 
-      io.to(membership.code).emit("room:chat:message", message);
+      io.to(membership.channel).emit("room:chat:message", message);
       cb({ ok: true, message });
     });
 

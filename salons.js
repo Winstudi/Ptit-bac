@@ -1418,7 +1418,75 @@
     document.head.appendChild(style);
   }
 
+  /* ---------- Salon privé V4 (composant commun, voir private-lobby-v4.js) ---------- */
+
+  const CLASSIC_DIFFICULTY_LABELS = { beginner: "Débutant", medium: "Moyen", hard: "Difficile" };
+
+  function classicAllReady(state) {
+    return state.players.length >= 2 &&
+      state.players.every(player => player.isBot || (player.connected && player.lobbyReady));
+  }
+
+  function classicPrivateConfig(state, user) {
+    const isHost = user?.isHost === true;
+    const difficulty = ["beginner", "medium", "hard"].includes(state.categoryDifficulty)
+      ? state.categoryDifficulty
+      : "beginner";
+    const canStart = classicAllReady(state);
+    const startHint = state.players.length < 2
+      ? "Il faut au moins 2 joueurs pour lancer la partie."
+      : !canStart
+        ? "Tous les joueurs doivent être prêts."
+        : isHost
+          ? "Tout le monde est prêt : tu peux lancer la partie !"
+          : "Tout le monde est prêt : l’hôte va lancer la partie.";
+
+    return {
+      variant: "classic",
+      code: state.code,
+      title: "Salon Privé",
+      modeLabel: "CLASSIQUE",
+      privacy: { label: "Privé", toggleable: isHost, busy: lobbyModeSwitching },
+      isHost,
+      settings: [
+        { key: "rounds", label: "Manches", desc: "Nombre de manches", icon: "/lightning.png", value: String(Number(state.rounds || 1)), editable: isHost },
+        { key: "categoryCount", label: "Catégories", desc: "Par manche", icon: "/lobby-categories.png", value: String(Number(state.categoryCount || state.categories?.length || 6)), editable: isHost },
+        { key: "duration", label: "Temps", desc: "Par manche", icon: "/lobby-clock.png", value: `${Number(state.duration || 60)} s`, editable: isHost },
+        { key: "categoryDifficulty", label: "Difficulté", desc: "Répartition des catégories", icon: "/difficulty.png", value: CLASSIC_DIFFICULTY_LABELS[difficulty], valueClass: `is-difficulty is-${difficulty}`, editable: isHost }
+      ],
+      infoLines: [
+        "<b>Manches</b> : 1, 3 ou 5. <b>Catégories</b> : 6, 8 ou 10 par manche. <b>Temps</b> : 30, 60, 90 ou 120 s.",
+        "<b>Difficulté</b> — Débutant : 100 % de catégories faciles. Moyen : 30 % faciles, 70 % moyennes. Difficile : 20 % faciles, 30 % moyennes, 50 % difficiles.",
+        "Changer un paramètre remet tous les joueurs en « Pas prêt »."
+      ],
+      players: state.players.map(player => ({
+        id: player.id,
+        name: player.name || "Joueur",
+        avatarHtml: avatarMarkup(player),
+        frameId: player.frameId || "",
+        level: Number(player.level) || 0,
+        isHost: player.isHost === true,
+        isSelf: String(player.id) === String(session.playerId),
+        isBot: player.isBot === true,
+        ready: player.isBot || (player.connected && player.lobbyReady === true),
+        offline: !player.isBot && !player.connected,
+        canKick: isHost && !player.isHost,
+        kickAttr: "data-kick-id",
+        profileAttr: "data-lobby-player-profile"
+      })),
+      maxPlayers: LOBBY_MAX_PLAYERS,
+      ready: user?.lobbyReady === true,
+      canStart,
+      startHint,
+      extraHtml: playerProfileModal(state)
+    };
+  }
+
   function privateMarkup(state, user) {
+    if (state.mode === "private" && window.PtitBacPrivateLobby) {
+      return window.PtitBacPrivateLobby.markup(classicPrivateConfig(state, user));
+    }
+
     ensurePrivateLobbyV2Styles();
 
     const quickMode = state.mode === "quick";
@@ -1612,6 +1680,8 @@
 
     setScreen(privateMarkup(state, user));
 
+    const privateV4 = state.mode === "private" && !!window.PtitBacPrivateLobby;
+
     document.getElementById("plShare")?.addEventListener("click", async () => {
       try {
         if (navigator.share) await navigator.share({title:"P’tit Bac", text:"Rejoins mon salon P’tit Bac avec le code "+state.code});
@@ -1725,7 +1795,7 @@
         nextCategoryCount = cycle(categoryCounts, normalizedCount, dir);
       }
 
-      document.querySelectorAll("[data-lobby-inline-step]").forEach(button => {
+      document.querySelectorAll("[data-lobby-inline-step], [data-plv4-step]").forEach(button => {
         button.disabled = true;
       });
 
@@ -1739,7 +1809,7 @@
       }, res => {
         if (!res?.ok) {
           lobbyDifficultyLockUntil = 0;
-          document.querySelectorAll("[data-lobby-inline-step]").forEach(button => {
+          document.querySelectorAll("[data-lobby-inline-step], [data-plv4-step]").forEach(button => {
             button.disabled = false;
           });
           return toast(res?.error || "Impossible de modifier ce paramètre.");
@@ -1761,7 +1831,21 @@
       });
     });
 
-    document.getElementById("inviteFriendsBtn")?.addEventListener("click", () => {
+    if (privateV4) {
+      // Composant commun : paramètres en ligne et invitation d'amis.
+      // Les autres boutons gardent leurs écouteurs ci-dessous.
+      window.PtitBacPrivateLobby.bind(
+        document.querySelector("main.plv4"),
+        classicPrivateConfig(state, user),
+        {
+          onStep: (setting, dir) => updateInlineSetting(setting, dir),
+          onCopy: null,
+          onShare: null
+        }
+      );
+    }
+
+    if (!privateV4) document.getElementById("inviteFriendsBtn")?.addEventListener("click", () => {
       lobbyInviteOpen = true;
       lobbyInviteFriends = [];
       renderLobbyV5();

@@ -9,7 +9,7 @@ const { getPool: getDbPool, ensureDatabaseSchema, connectionHint } = require("./
 const { normalizeFrameId } = require("./frame-sync-server.js");
 const { isEconomyMode, isPublicRoomDiscoverable } = require("./room-mode-rules.js");
 const { createInventoryService, normalizeAvatarId } = require("./inventory-service.js");
-const { createProgressionService } = require("./progression-service.js");
+const { createProgressionService, validWalletToken: validProgressionToken, progressionFromTotalXp } = require("./progression-service.js");
 const { createWalletAtomicService } = require("./wallet-atomic-service.js");
 const { installSocketSecurity } = require("./socket-security.js");
 const { createStaticAssets, cacheControlFor } = require("./static-assets.js");
@@ -100,11 +100,15 @@ installSocketSecurity(io);
 const bombMode = createBombMode(io, {
   isCodeTaken: code => rooms.has(code),
   validateAnswer: (...args) => validateBombAnswer(...args),
-  looksLikeRealWord: answer => validationEngine.looksLikeRealWord(answer)
+  looksLikeRealWord: answer => validationEngine.looksLikeRealWord(answer),
+  // Même difficulté que le Classique (paliers + probabilités).
+  difficultyConfig: () => ({ categoryLevels: CATEGORY_LEVELS, difficultyWeights: DIFFICULTY_WEIGHTS }),
+  levelFor: token => playerLevelFor(token)
 });
 
 require("./friends-hook.js")(io, {
   canInvite: (token, code) => {
+    if (bombMode.canInvite(token, code)) return true;
     const room = rooms.get(code);
     return !!room && room.mode !== "quick" && room.phase === "lobby" &&
       !room.economyStartPending &&
@@ -119,14 +123,16 @@ require("./friends-hook.js")(io, {
   },
   isBusy: token => hasActiveRoom(token)
 });
-require("./chat-hook.js")(io);
+require("./chat-hook.js")(io, {
+  bombMembership: (socket, payload) => bombMode.membership(socket, payload)
+});
 require("./player-report-hook.js")(io);
 require("./admin-hook.js")(io);
 require("./reward-chests-hook.js")(io);
 
 const PORT = process.env.PORT || 3000;
 const BUILD_VERSION = require("./package.json").version;
-const SOURCE_RELEASE = "1.55.1-stable";
+const SOURCE_RELEASE = "1.56.0-stable";
 const IS_RENDER = String(process.env.RENDER || "").toLowerCase() === "true";
 const RENDER_GIT_COMMIT = String(process.env.RENDER_GIT_COMMIT || "").trim();
 const PROCESS_STARTED_AT = Date.now();
@@ -1749,6 +1755,7 @@ function publicPlayer(p) {
     avatar: p.avatar || "",
     frameId: normalizeFrameId(p.frameId),
     tagId: String(p.tagId || ""),
+    level: Math.max(0, Math.floor(Number(p.level) || 0)),
     friendCode: p.friendCode || ""
   };
 }
@@ -1856,7 +1863,42 @@ function publicRoom(room, viewerPlayerId = null) {
   };
 }
 
+// Niveau de progression affiché dans les salons (lecture seule : aucune
+// ligne n'est créée pour un jeton inconnu).
+const playerLevelCache = new Map();
+async function playerLevelFor(walletToken) {
+  const token = validProgressionToken(walletToken);
+  if (!token || !pgPool) return 0;
+  const cached = playerLevelCache.get(token);
+  if (cached && Date.now() - cached.at < 60_000) return cached.level;
+  try {
+    const q = await pgPool.query(
+      "SELECT total_xp FROM public.ptitbac_progression WHERE wallet_token=$1 LIMIT 1",
+      [token]
+    );
+    const level = progressionFromTotalXp(Number(q.rows?.[0]?.total_xp) || 0).level || 1;
+    playerLevelCache.set(token, { level, at: Date.now() });
+    if (playerLevelCache.size > 2000) playerLevelCache.delete(playerLevelCache.keys().next().value);
+    return level;
+  } catch {
+    return 0;
+  }
+}
+
+function refreshRoomLevels(room) {
+  for (const player of room.players) {
+    if (player.isBot || !player.walletToken || player.levelRequestedAt > Date.now() - 60_000) continue;
+    player.levelRequestedAt = Date.now();
+    playerLevelFor(player.walletToken).then(level => {
+      if (!level || player.level === level || rooms.get(room.code) !== room) return;
+      player.level = level;
+      emitRoom(room);
+    }).catch(() => {});
+  }
+}
+
 function emitRoom(room) {
+  if (room.phase === "lobby") refreshRoomLevels(room);
   room.players.forEach(player => {
     if (player.socketId) {
       io.to(player.socketId).emit("room:state", publicRoom(room, player.id));

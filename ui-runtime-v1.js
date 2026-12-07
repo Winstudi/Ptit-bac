@@ -251,6 +251,34 @@
     }
   }
 
+  /* Vocal et chat du salon : salon Classique (session.state) ou salon
+     privé Bombe ouvert (fourni par bombe.js, même interface). */
+  function bombCommsContext() {
+    try {
+      return window.PtitBacBomb?.commsContext?.() || null;
+    } catch {
+      return null;
+    }
+  }
+
+  function commsLobbyState() {
+    return bombCommsContext()?.state || currentLobbyState();
+  }
+
+  function commsLobbyUser() {
+    return bombCommsContext()?.user || currentLobbyUser();
+  }
+
+  function commsPlayerId() {
+    const bomb = bombCommsContext();
+    if (bomb) return String(bomb.playerId || "");
+    try {
+      return String(session?.playerId || "");
+    } catch {
+      return "";
+    }
+  }
+
   function privateLobbyToast(message) {
     try {
       if (typeof toast === "function") {
@@ -499,12 +527,12 @@
   };
 
   function roomVoicePayload(extra = {}) {
-    const state = currentLobbyState();
-    const user = currentLobbyUser();
+    const state = commsLobbyState();
+    const user = commsLobbyUser();
 
     return {
       code: String(state?.code || session?.code || "").trim(),
-      playerId: String(session?.playerId || "").trim(),
+      playerId: commsPlayerId().trim(),
       name: String(user?.name || "Joueur").trim(),
       ...extra
     };
@@ -512,7 +540,7 @@
 
   function roomVoicePlayerCard(playerId) {
     const root = document.querySelector(
-      'main.pl-private-v3:is([data-mode="private"],[data-mode="public"],.pl-quick-v3)'
+      'main.plv4, main.pl-private-v3:is([data-mode="private"],[data-mode="public"],.pl-quick-v3)'
     );
     if (!root) return null;
 
@@ -526,7 +554,7 @@
     card?.classList.toggle("is-voice-speaking", !!speaking);
 
     if (
-      String(playerId || "") === String(session?.playerId || "")
+      String(playerId || "") === commsPlayerId()
     ) {
       document.querySelector(".pl-v3-voice")
         ?.classList.toggle("is-speaking", !!speaking);
@@ -594,7 +622,7 @@
 
             const rms = Math.sqrt(total / meter.data.length);
             const isSelf =
-              String(id) === String(session?.playerId || "");
+              String(id) === commsPlayerId();
             const speaking =
               rms > 0.045 &&
               (!isSelf || roomVoiceState.micEnabled);
@@ -704,7 +732,7 @@
 
   async function roomVoicePeer(playerId, createOffer = false) {
     const id = String(playerId || "");
-    if (!id || id === String(session?.playerId || "")) return null;
+    if (!id || id === commsPlayerId()) return null;
 
     let peer = roomVoiceState.peers.get(id);
     if (peer) return peer;
@@ -801,7 +829,7 @@
   async function joinRoomVoice() {
     if (roomVoiceState.joined || roomVoiceState.joining) return;
 
-    const state = currentLobbyState();
+    const state = commsLobbyState();
     if (!state || !["private", "public", "quick"].includes(state.mode)) {
       return privateLobbyToast(
         "Le vocal est disponible dans les salons privé, public et Partie Rapide."
@@ -838,7 +866,7 @@
       });
 
       await roomVoiceStartMeter(
-        String(session?.playerId || ""),
+        commsPlayerId(),
         stream
       );
       await roomVoiceAudioContext();
@@ -897,7 +925,7 @@
 
     if (!roomVoiceState.micEnabled) {
       roomVoiceSetSpeaking(
-        String(session?.playerId || ""),
+        commsPlayerId(),
         false
       );
     }
@@ -936,7 +964,7 @@
       try { track.stop(); } catch {}
     });
 
-    roomVoiceStopMeter(String(session?.playerId || ""));
+    roomVoiceStopMeter(commsPlayerId());
 
     if (roomVoiceState.meterTimer) {
       clearInterval(roomVoiceState.meterTimer);
@@ -967,7 +995,7 @@
   }
 
   function syncRoomVoiceContext() {
-    const state = currentLobbyState();
+    const state = commsLobbyState();
     const voiceLobby =
       ["private", "public", "quick"].includes(state?.mode) &&
       state?.phase === "lobby" &&
@@ -1084,12 +1112,12 @@
   }
 
   function roomChatPayload(extra = {}) {
-    const state = currentLobbyState();
-    const user = currentLobbyUser();
+    const state = commsLobbyState();
+    const user = commsLobbyUser();
 
     return {
       code: String(state?.code || session?.code || "").trim(),
-      playerId: String(session?.playerId || "").trim(),
+      playerId: commsPlayerId().trim(),
       name: String(user?.name || "Joueur").trim(),
       avatar: String(user?.avatar || "").trim(),
       ...extra
@@ -1106,7 +1134,7 @@
   }
 
   function roomChatIdentity(message) {
-    const state = currentLobbyState();
+    const state = commsLobbyState();
     const player = state?.players?.find(
       item => String(item?.id || "") === String(message?.playerId || "")
     );
@@ -1408,7 +1436,7 @@
     roomChatState.messages.forEach((message, index) => {
       const mine =
         String(message?.playerId || "") ===
-        String(session?.playerId || "");
+        commsPlayerId();
       const identity = roomChatIdentity(message);
       const previous = roomChatState.messages[index - 1];
 
@@ -1493,7 +1521,7 @@
   }
 
   function syncRoomChatContext() {
-    const state = currentLobbyState();
+    const state = commsLobbyState();
     const code = String(state?.code || "").trim();
 
     if (
@@ -1523,7 +1551,7 @@
   }
 
   function openRoomChat() {
-    const state = currentLobbyState();
+    const state = commsLobbyState();
     if (!state || !["private", "public", "quick"].includes(state.mode)) {
       return privateLobbyToast(
         "Le chat est disponible dans les salons privé, public et Partie Rapide."
@@ -1625,7 +1653,7 @@
   }
 
   function receiveRoomChatMessage(message) {
-    const state = currentLobbyState();
+    const state = commsLobbyState();
     if (
       !state ||
       !["private", "public", "quick"].includes(state.mode) ||
@@ -1652,7 +1680,7 @@
       const nearBottom =
         roomChatNearBottom(list) ||
         String(message?.playerId || "") ===
-          String(session?.playerId || "");
+          commsPlayerId();
 
       roomChatState.nearBottom = nearBottom;
 
@@ -2735,6 +2763,15 @@
     syncRoomChatContext();
     syncRoomVoiceContext();
   }
+
+  // Salon privé V4 (Classique et Bombe) : resynchronise vocal et chat sur
+  // le nouveau DOM, et coupe le vocal quand on quitte un salon Bombe.
+  window.PtitBacRoomComms = Object.freeze({
+    sync() {
+      syncRoomChatContext();
+      syncRoomVoiceContext();
+    }
+  });
 
   document.addEventListener(
     "ptitbac:screen-rendered",

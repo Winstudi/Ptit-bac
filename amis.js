@@ -171,7 +171,8 @@
       if(!inMenus() || Date.now()>=Number(expiresAt)){closeInvite();return;}
       accept.disabled=true;accept.textContent="Connexion…";
       const p=identityPayload();
-      socket.emit("room:join",{code:roomCode,name:p.username,avatar:p.avatar,walletToken:p.walletToken},res=>{
+      // Invitation vers un salon Bombe : le module Bombe le rejoint, sinon salon Classique.
+      const joinClassic=()=>socket.emit("room:join",{code:roomCode,name:p.username,avatar:p.avatar,walletToken:p.walletToken},res=>{
         if(!res?.ok){
           if(!el.isConnected)return;
           accept.disabled=false;accept.textContent="Rejoindre";
@@ -182,6 +183,9 @@
         if(typeof setWalletState==="function")setWalletState(res.walletToken,res.balance);
         saveSession(res.code,res.playerId);session.state=res.state;render();
       });
+      if(window.PtitBacBomb?.tryJoin){
+        window.PtitBacBomb.tryJoin(roomCode,joinClassic,{onJoined:()=>{closeInvite();friendsOpen=false;}});
+      }else joinClassic();
     };
   }
   function reportFriend(user) {

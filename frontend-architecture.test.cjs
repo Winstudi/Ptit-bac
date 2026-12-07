@@ -524,7 +524,9 @@ test("mode Bombe : pas de couronne sur les cartes, bombe stable, mèche animée,
 test("mode Bombe : anneau sur le vrai chronomètre et explosion jouée une seule fois", () => {
   const js = read("bombe.js");
   const server = read("bomb-mode.js");
-  assert.match(server, /fuseEndsAt: room\.phase === "playing" && room\.holderId \? room\.fuseEndsAt : 0/);
+  // Heure réelle d'explosion transmise, sauf si l'hôte a masqué le timer.
+  assert.match(server, /fuseEndsAt: room\.phase === "playing" && room\.holderId && room\.settings\.showTimer \? room\.fuseEndsAt : 0/);
+  assert.match(server, /fuseLit: room\.phase === "playing"/);
   assert.match(js, /state\.fuseEndsAt - \(Date\.now\(\) \+ clockOffset\)/);
   assert.match(js, /blastKey !== lastBlastKey/);
   assert.match(js, /pbb-out-tag/);
@@ -579,4 +581,30 @@ test("accueil V4 : vies uniques, niveau dans le profil, progression des niveaux"
 
   // Feuille propre : plus d'empilement de correctifs !important.
   assert.ok((css.match(/!important/g) || []).length < 20, "trop de !important dans home-mobile.css");
+});
+
+
+test("salon privé V4 : composant commun Classique / Bombe", () => {
+  const lobby = fs.readFileSync(path.join(root, "private-lobby-v4.js"), "utf8");
+  const salons = read("lobby-screen-v4.js");
+  const bomb = read("bombe.js");
+
+  // Un seul composant, deux configurations.
+  assert.match(lobby, /window\.PtitBacPrivateLobby = Object\.freeze/);
+  assert.match(salons, /PtitBacPrivateLobby\.markup\(classicPrivateConfig\(state, user\)\)/);
+  assert.match(bomb, /lobby\.markup\(cfg\)/);
+  assert.match(salons, /state\.mode === "private" && window\.PtitBacPrivateLobby/, "uniquement le salon privé");
+
+  // Paramètres propres à chaque mode, jamais mélangés.
+  for (const key of ["rounds", "categoryCount", "duration", "categoryDifficulty"]) assert.match(salons, new RegExp(`key: "${key}"`));
+  for (const key of ["lives", "fuseSeconds", "showTimer", "difficulty"]) assert.match(bomb, new RegExp(`key: "${key}"`));
+  assert.doesNotMatch(bomb, /key: "rounds"/);
+  assert.doesNotMatch(salons, /key: "lives"/);
+
+  // Vocal / chat : mêmes identifiants pilotés par ui-runtime-v1.js.
+  for (const id of ["plVoiceMic", "plVoiceHeadphones", "plVoiceSettings", "plRoomChatOpen"]) {
+    assert.match(lobby, new RegExp(`id="${id}"`));
+  }
+  assert.match(lobby, /class="pl-voice-status"/);
+  assert.match(bomb, /commsContext/);
 });

@@ -4,13 +4,14 @@
  * Mode Bombe — serveur.
  *
  * Règles :
- * - 2 à 8 joueurs, 3 vies chacun.
+ * - 2 à 8 joueurs, 3 vies chacun (réglable de 1 à 5 en salon privé).
  * - Une lettre est tirée pour chaque bombe ; une catégorie est affichée au
  *   porteur. Une réponse valide (bonne lettre, bonne catégorie, pas encore
  *   utilisée) passe la bombe au joueur suivant avec une nouvelle catégorie.
  * - Réponse refusée ou déjà utilisée : le porteur garde la bombe.
- * - La mèche dure 15 à 30 s (tirée au hasard, invisible) et ne se remet pas à
- *   zéro quand la bombe passe. À l'explosion, le porteur perd une vie ;
+ * - La mèche dure 15 à 30 s (tirée au hasard ; durée fixe de 15/20/25/30 s en
+ *   salon privé) et ne se remet pas à zéro quand la bombe passe. L'hôte peut
+ *   masquer le compte à rebours : la mèche continue de brûler côté serveur. À l'explosion, le porteur perd une vie ;
  *   à 0 vie il est éliminé. Le dernier joueur en vie gagne.
  * - Les joueurs éliminés ou déconnectés sont sautés.
  *
@@ -30,6 +31,17 @@ const EXPLOSION_PAUSE_MS = 3_200;
 const FIRST_BOMB_DELAY_MS = 2_400;
 const ROOM_IDLE_MS = 30 * 60_000;
 const DISCONNECT_GRACE_MS = 45_000;
+
+// Réglages du salon privé Bombe (l'hôte les modifie dans le salon).
+const LIVES_OPTIONS = Object.freeze([1, 2, 3, 4, 5]);
+const FUSE_OPTIONS_S = Object.freeze([15, 20, 25, 30]);
+const DIFFICULTIES = Object.freeze(["beginner", "medium", "hard"]);
+const DEFAULT_SETTINGS = Object.freeze({
+  lives: START_LIVES,
+  fuseSeconds: 20,
+  showTimer: true,
+  difficulty: "beginner"
+});
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const BOMB_LETTERS = "ABCDEFGHIJLMNOPRSTV".split("");
 const BOT_NAMES = ["Rex", "Luna", "Minto", "Kira", "Zeyko", "Nayo", "Panda", "Orion"];
@@ -87,6 +99,34 @@ function randomFuse() {
   return FUSE_MIN_MS + crypto.randomInt(FUSE_MAX_MS - FUSE_MIN_MS + 1);
 }
 
+function cleanSettings(input = {}, current = DEFAULT_SETTINGS) {
+  const lives = Number(input.lives);
+  const fuseSeconds = Number(input.fuseSeconds);
+  return {
+    lives: LIVES_OPTIONS.includes(lives) ? lives : current.lives,
+    fuseSeconds: FUSE_OPTIONS_S.includes(fuseSeconds) ? fuseSeconds : current.fuseSeconds,
+    showTimer: typeof input.showTimer === "boolean" ? input.showTimer : current.showTimer,
+    difficulty: DIFFICULTIES.includes(input.difficulty) ? input.difficulty : current.difficulty
+  };
+}
+
+/**
+ * Tirage pondéré d'un palier, avec les mêmes probabilités que le Classique
+ * (DIFFICULTY_WEIGHTS de server.js), limité aux paliers qui ont une
+ * catégorie jouable pour la lettre.
+ */
+function weightedTier(weights, available) {
+  const entries = Object.entries(weights || {}).filter(([tier, w]) => w > 0 && available.has(tier));
+  if (!entries.length) return null;
+  const total = entries.reduce((sum, [, w]) => sum + w, 0);
+  let roll = (crypto.randomInt(1_000_000) / 1_000_000) * total;
+  for (const [tier, w] of entries) {
+    roll -= w;
+    if (roll < 0) return tier;
+  }
+  return entries[entries.length - 1][0];
+}
+
 function cleanName(value) {
   return String(value || "").trim().replace(/\s+/g, " ").slice(0, 24);
 }
@@ -114,8 +154,24 @@ function createBombMode(io, {
   looksLikeRealWord = () => true,
   now = () => Date.now(),
   setTimer = setTimeout,
-  clearTimer = clearTimeout
+  clearTimer = clearTimeout,
+  // Paliers et probabilités de difficulté du Classique (server.js), lus au
+  // moment du tirage : () => ({ categoryLevels, difficultyWeights }).
+  difficultyConfig = null,
+  // Niveau de progression du compte (affiché dans le salon).
+  levelFor = null
 } = {}) {
+  let tierOf = null;
+  let difficultyWeights = null;
+  function loadDifficulty() {
+    if (tierOf) return;
+    const config = typeof difficultyConfig === "function" ? difficultyConfig() || {} : {};
+    tierOf = new Map();
+    for (const [tier, list] of Object.entries(config.categoryLevels || {})) {
+      for (const name of list || []) tierOf.set(name, tier);
+    }
+    difficultyWeights = config.difficultyWeights || null;
+  }
   const rooms = new Map();
 
   function newCode() {
@@ -143,11 +199,15 @@ function createBombMode(io, {
       phase: room.phase,
       hostId: room.hostId,
       maxPlayers: MAX_PLAYERS,
-      startLives: START_LIVES,
+      minPlayers: MIN_PLAYERS,
+      startLives: room.settings.lives,
+      settings: { ...room.settings },
       players: room.players.map(player => ({
         id: player.id,
         name: player.name,
         avatar: player.avatar,
+        level: player.level || 0,
+        ready: player.isBot ? true : !!player.ready,
         lives: player.lives,
         eliminated: player.eliminated,
         connected: player.isBot || player.connected,
@@ -158,8 +218,12 @@ function createBombMode(io, {
       category: room.category,
       bombId: room.bombId,
       // Chronomètre réel de la mèche (heure serveur), pour l'anneau du client.
-      fuseEndsAt: room.phase === "playing" && room.holderId ? room.fuseEndsAt : 0,
-      fuseMs: room.fuseMs || 0,
+      // Timer masqué : l'heure d'explosion n'est pas envoyée, mais la mèche
+      // continue de brûler (fuseLit) et le serveur fait exploser à l'heure.
+      fuseLit: room.phase === "playing" && !!room.holderId && room.fuseEndsAt > 0,
+      showTimer: room.settings.showTimer,
+      fuseEndsAt: room.phase === "playing" && room.holderId && room.settings.showTimer ? room.fuseEndsAt : 0,
+      fuseMs: room.settings.showTimer ? room.fuseMs || 0 : 0,
       passes: room.passes,
       checking: room.checking,
       usedCount: room.used.size,
@@ -213,8 +277,24 @@ function createBombMode(io, {
   }
 
   function drawCategory(room) {
-    const options = categoriesForLetter(room.letter).filter(category => category !== room.category);
-    return pick(options.length ? options : categoriesForLetter(room.letter));
+    loadDifficulty();
+    const all = categoriesForLetter(room.letter);
+    const options = all.filter(category => category !== room.category);
+    const pool = options.length ? options : all;
+    // La difficulté ne concerne que les salons privés : la partie publique
+    // garde son tirage uniforme parmi toutes les catégories.
+    const weights = room.mode === "private" ? difficultyWeights?.[room.settings?.difficulty] : null;
+    if (weights && tierOf.size) {
+      const byTier = new Map();
+      for (const category of pool) {
+        const tier = tierOf.get(category) || "beginner";
+        if (!byTier.has(tier)) byTier.set(tier, []);
+        byTier.get(tier).push(category);
+      }
+      const tier = weightedTier(weights, new Set(byTier.keys()));
+      if (tier) return pick(byTier.get(tier));
+    }
+    return pick(pool);
   }
 
   function scheduleBot(room) {
@@ -247,7 +327,7 @@ function createBombMode(io, {
     room.holderId = holder.id;
     room.passes = 0;
     room.checking = false;
-    room.fuseMs = randomFuse();
+    room.fuseMs = room.mode === "private" ? room.settings.fuseSeconds * 1_000 : randomFuse();
     room.fuseEndsAt = now() + room.fuseMs;
     room.lastEvent = { type: "bomb", bombId: room.bombId, playerId: holder.id, at: now() };
 
@@ -371,6 +451,19 @@ function createBombMode(io, {
     return { ok: true, accepted: true };
   }
 
+  function refreshLevel(room, player) {
+    if (typeof levelFor !== "function" || !player.walletToken) return;
+    Promise.resolve()
+      .then(() => levelFor(player.walletToken))
+      .then(level => {
+        const value = Math.max(0, Math.floor(Number(level) || 0));
+        if (!value || player.level === value || !rooms.has(room.code)) return;
+        player.level = value;
+        emit(room);
+      })
+      .catch(() => {});
+  }
+
   function addPlayer(room, socket, { name, avatar, walletToken }) {
     const player = {
       id: crypto.randomBytes(8).toString("hex"),
@@ -378,7 +471,9 @@ function createBombMode(io, {
       walletToken: String(walletToken || "").slice(0, 64),
       name,
       avatar,
-      lives: START_LIVES,
+      level: 0,
+      ready: false,
+      lives: room.settings.lives,
       eliminated: false,
       connected: true,
       isBot: false,
@@ -388,6 +483,7 @@ function createBombMode(io, {
     socket.join(channel(room));
     socket.data.bombRoom = room.code;
     socket.data.bombPlayerId = player.id;
+    refreshLevel(room, player);
     return player;
   }
 
@@ -422,8 +518,9 @@ function createBombMode(io, {
     clearTimers(room);
     room.players = room.players.filter(player => player.isBot || player.connected);
     for (const player of room.players) {
-      player.lives = START_LIVES;
+      player.lives = room.settings.lives;
       player.eliminated = false;
+      player.ready = false;
     }
     Object.assign(room, {
       phase: "lobby",
@@ -459,6 +556,7 @@ function createBombMode(io, {
       nextTimer: null,
       botTimer: null,
       fillTimer: null,
+      settings: { ...DEFAULT_SETTINGS },
       touchedAt: now()
     };
     rooms.set(room.code, room);
@@ -475,7 +573,9 @@ function createBombMode(io, {
       socketId: "",
       name,
       avatar: quick ? pick(QUICK_BOT_AVATARS) : BOT_AVATAR,
-      lives: START_LIVES,
+      level: 0,
+      ready: true,
+      lives: room.settings.lives,
       eliminated: false,
       connected: true,
       isBot: true
@@ -491,7 +591,7 @@ function createBombMode(io, {
     room.quickStartsAt = 0;
     room.winnerId = null;
     for (const item of room.players) {
-      item.lives = START_LIVES;
+      item.lives = room.settings.lives;
       item.eliminated = false;
     }
     room.lastEvent = { type: "start", at: now() };
@@ -540,6 +640,19 @@ function createBombMode(io, {
       }
     }
     return null;
+  }
+
+  /** Salon privé : même règle que le Classique, tout le monde doit être prêt. */
+  function launchBlocker(room) {
+    if (room.players.length < MIN_PLAYERS) return `Il faut au moins ${MIN_PLAYERS} joueurs.`;
+    if (room.players.some(item => !item.isBot && (!item.connected || !item.ready))) {
+      return "Tous les joueurs doivent être prêts.";
+    }
+    return "";
+  }
+
+  function resetReady(room) {
+    for (const item of room.players) if (!item.isBot) item.ready = false;
   }
 
   function identity(payload) {
@@ -663,9 +776,33 @@ function createBombMode(io, {
       if (room.mode !== "private") return cb({ ok: false, error: "La partie publique démarre toute seule." });
       if (room.hostId !== player.id) return cb({ ok: false, error: "Seul l’hôte peut lancer la partie." });
       if (room.phase !== "lobby") return cb({ ok: false, error: "La partie a déjà commencé." });
-      if (room.players.length < MIN_PLAYERS) return cb({ ok: false, error: "Il faut au moins 2 joueurs." });
+      const blocker = launchBlocker(room);
+      if (blocker) return cb({ ok: false, error: blocker });
       startGame(room);
       cb({ ok: true });
+    });
+
+    socket.on("bomb:setReady", (payload = {}, cb = () => {}) => {
+      const { room, player } = member(socket, payload);
+      if (!room) return cb({ ok: false, error: "Salon introuvable." });
+      if (room.mode !== "private" || room.phase !== "lobby") return cb({ ok: false, error: "Action impossible." });
+      player.ready = payload.ready === true;
+      cb({ ok: true, state: publicState(room) });
+      emit(room);
+    });
+
+    socket.on("bomb:updateSettings", (payload = {}, cb = () => {}) => {
+      const { room, player } = member(socket, payload);
+      if (!room) return cb({ ok: false, error: "Salon introuvable." });
+      if (room.mode !== "private") return cb({ ok: false, error: "Le format public est fixe." });
+      if (room.hostId !== player.id) return cb({ ok: false, error: "Seul l’hôte peut modifier les paramètres." });
+      if (room.phase !== "lobby") return cb({ ok: false, error: "Les paramètres ne peuvent être modifiés que dans le salon." });
+      room.settings = cleanSettings(payload, room.settings);
+      for (const item of room.players) item.lives = room.settings.lives;
+      // Comme en Classique : un changement de règle annule les « prêt ».
+      resetReady(room);
+      cb({ ok: true, state: publicState(room) });
+      emit(room);
     });
 
     socket.on("bomb:typing", (payload = {}) => {
@@ -720,6 +857,29 @@ function createBombMode(io, {
     rooms,
     publicState,
     hasRoom: code => rooms.has(String(code || "")),
+    /** Invitation d'amis : salon privé ouvert dont l'invitant fait partie. */
+    canInvite(walletToken, code) {
+      const room = rooms.get(cleanCode(code));
+      const token = String(walletToken || "");
+      return !!room && !!token && room.mode === "private" && room.phase === "lobby" &&
+        room.players.length < MAX_PLAYERS &&
+        room.players.some(item => !item.isBot && item.connected && item.walletToken === token);
+    },
+    /** Appartenance d'un socket à un salon Bombe (vocal / chat du salon). */
+    membership(socket, payload = {}) {
+      const code = cleanCode(payload.code);
+      const playerId = String(payload.playerId || "").trim();
+      const room = rooms.get(code);
+      if (!room || !playerId || socket.data.bombRoom !== code || socket.data.bombPlayerId !== playerId) return null;
+      const player = room.players.find(item => item.id === playerId && !item.isBot && item.socketId === socket.id);
+      if (!player) return null;
+      return {
+        code,
+        playerId,
+        channel: channel(room),
+        connectedPlayerIds: room.players.filter(item => !item.isBot && item.connected).map(item => item.id)
+      };
+    },
     // Exposés pour les tests.
     _submit: submit,
     _explode: explode,
@@ -734,5 +894,8 @@ module.exports = {
   BOMB_LETTERS,
   START_LIVES,
   MIN_PLAYERS,
-  MAX_PLAYERS
+  MAX_PLAYERS,
+  LIVES_OPTIONS,
+  FUSE_OPTIONS_S,
+  DEFAULT_SETTINGS
 };

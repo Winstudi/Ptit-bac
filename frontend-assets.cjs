@@ -47,7 +47,8 @@ const BUNDLES = Object.freeze([
       "private-lobby.css",
       "reward-chests.css",
       "bandeaux.css",
-      "bombe.css"
+      "bombe.css",
+      "private-lobby-v4.css"
     ])
   }),
   Object.freeze({
@@ -72,6 +73,7 @@ const BUNDLES = Object.freeze([
     type: "js",
     output: "ptb-interface.js",
     files: Object.freeze([
+      "private-lobby-v4.js",
       "salons.js",
       "admin-v1.js",
       "admin-extra-v1.js",

@@ -6,7 +6,7 @@ const { EventEmitter } = require("node:events");
 const { createBombMode, categoriesForLetter, wordsFor, BOMB_LETTERS, START_LIVES } = require("./bomb-mode.js");
 
 // Faux Socket.IO et fausses minuteries : on avance le temps à la main.
-function harness({ validateAnswer } = {}) {
+function harness({ validateAnswer, ...options } = {}) {
   let clock = 1_000_000;
   const timers = new Map();
   let nextTimer = 1;
@@ -21,7 +21,8 @@ function harness({ validateAnswer } = {}) {
     })),
     now: () => clock,
     setTimer: (fn, ms) => { const id = nextTimer++; timers.set(id, { fn, at: clock + Math.max(0, ms) }); return id; },
-    clearTimer: id => timers.delete(id)
+    clearTimer: id => timers.delete(id),
+    ...options
   });
 
   function connect() {
@@ -54,6 +55,14 @@ function harness({ validateAnswer } = {}) {
   return { mode, connect, advance, state };
 }
 
+/** Salon privé : chaque joueur humain se déclare prêt (comme en Classique). */
+async function readyAll(code, ...members) {
+  for (const [socket, playerId] of members) {
+    const res = await socket.call("bomb:setReady", { code, playerId, ready: true });
+    assert.equal(res.ok, true);
+  }
+}
+
 test("chaque lettre tirée propose plusieurs catégories avec des réponses possibles", () => {
   const playable = BOMB_LETTERS.filter(letter => categoriesForLetter(letter).length >= 3);
   assert.ok(playable.length >= 12, `lettres jouables : ${playable.join("")}`);
@@ -69,6 +78,9 @@ test("création, ajout de bot, lancement et passage de la bombe", async () => {
   const joined = await bob.call("bomb:join", { code: created.code, name: "Bob" });
   assert.equal(joined.ok, true);
   assert.equal((await bob.call("bomb:start", { code: created.code, playerId: joined.playerId })).ok, false, "seul l'hôte lance");
+  const notReady = await alice.call("bomb:start", { code: created.code, playerId: created.playerId });
+  assert.equal(notReady.ok, false, "tout le monde doit être prêt");
+  await readyAll(created.code, [alice, created.playerId], [bob, joined.playerId]);
   assert.equal((await alice.call("bomb:start", { code: created.code, playerId: created.playerId })).ok, true);
 
   await h.advance(3000);
@@ -111,7 +123,8 @@ test("la mèche finit par exploser, coûte une vie, et la partie se termine", as
   const alice = h.connect();
   const created = await alice.call("bomb:create", { name: "Alice" });
   const bob = h.connect();
-  await bob.call("bomb:join", { code: created.code, name: "Bob" });
+  const bobJoin = await bob.call("bomb:join", { code: created.code, name: "Bob" });
+  await readyAll(created.code, [alice, created.playerId], [bob, bobJoin.playerId]);
   await alice.call("bomb:start", { code: created.code, playerId: created.playerId });
 
   await h.advance(3000);
@@ -144,6 +157,7 @@ test("les bots jouent seuls et une partie contre bots se termine", async () => {
   for (let i = 0; i < 3; i += 1) {
     assert.equal((await alice.call("bomb:addBot", { code: created.code, playerId: created.playerId })).ok, true);
   }
+  await readyAll(created.code, [alice, created.playerId]);
   await alice.call("bomb:start", { code: created.code, playerId: created.playerId });
   let passes = 0;
   for (let i = 0; i < 400 && h.state().phase !== "finished"; i += 1) {
@@ -161,6 +175,7 @@ test("une validation lente ne fait pas passer une bombe déjà explosée", async
   const created = await alice.call("bomb:create", { name: "Alice" });
   const bob = h.connect();
   const joined = await bob.call("bomb:join", { code: created.code, name: "Bob" });
+  await readyAll(created.code, [alice, created.playerId], [bob, joined.playerId]);
   await alice.call("bomb:start", { code: created.code, playerId: created.playerId });
   await h.advance(3000);
   const s = h.state();
@@ -181,6 +196,7 @@ test("un joueur qui quitte en cours de partie est éliminé et l'autre gagne", a
   const created = await alice.call("bomb:create", { name: "Alice" });
   const bob = h.connect();
   const joined = await bob.call("bomb:join", { code: created.code, name: "Bob" });
+  await readyAll(created.code, [alice, created.playerId], [bob, joined.playerId]);
   await alice.call("bomb:start", { code: created.code, playerId: created.playerId });
   await h.advance(3000);
   await bob.call("bomb:leave", { code: created.code, playerId: joined.playerId });
@@ -234,4 +250,179 @@ test("créer un salon quitte la recherche publique en cours", async () => {
   const priv = await alice.call("bomb:create", { name: "Alice" });
   assert.notEqual(priv.code, quick.code);
   assert.equal(h.mode.hasRoom(quick.code), false, "la recherche vide est supprimée");
+});
+
+
+/* ------------------------------------------------------------------ */
+/* Salon privé V4 : réglages, prêt, timer masqué, difficulté            */
+
+const LEVELS = {
+  beginner: ["Prénom", "Animal", "Animal marin", "Lieu", "Métier", "Nourriture", "Fruit / Légume", "Sport", "Vêtement"],
+  medium: ["Dessert"],
+  hard: ["Couleur", "Mythes"]
+};
+const WEIGHTS = {
+  beginner: { beginner: 1 },
+  medium: { beginner: 0.30, medium: 0.70 },
+  hard: { beginner: 0.20, medium: 0.30, hard: 0.50 }
+};
+
+async function privateRoom(h) {
+  const alice = h.connect();
+  const created = await alice.call("bomb:create", { name: "Alice" });
+  const bob = h.connect();
+  const joined = await bob.call("bomb:join", { code: created.code, name: "Bob" });
+  return { alice, bob, code: created.code, host: created.playerId, guest: joined.playerId };
+}
+
+test("réglages Bombe : réservés à l'hôte, validés, synchronisés, et annulent les « prêt »", async () => {
+  const h = harness();
+  const r = await privateRoom(h);
+  assert.deepEqual(h.state().settings, { lives: 3, fuseSeconds: 20, showTimer: true, difficulty: "beginner" });
+
+  const refused = await r.bob.call("bomb:updateSettings", { code: r.code, playerId: r.guest, lives: 5 });
+  assert.equal(refused.ok, false, "seul l'hôte modifie");
+
+  await readyAll(r.code, [r.bob, r.guest]);
+  assert.equal(h.state().players.find(p => p.id === r.guest).ready, true);
+
+  const ok = await r.alice.call("bomb:updateSettings", {
+    code: r.code, playerId: r.host, lives: 5, fuseSeconds: 30, showTimer: false, difficulty: "hard"
+  });
+  assert.equal(ok.ok, true);
+  const s = h.state();
+  assert.deepEqual(s.settings, { lives: 5, fuseSeconds: 30, showTimer: false, difficulty: "hard" });
+  assert.equal(s.startLives, 5);
+  assert.ok(s.players.every(p => p.lives === 5));
+  assert.equal(s.players.find(p => p.id === r.guest).ready, false, "un changement de règle annule les prêt");
+
+  // Valeurs hors liste : ignorées.
+  await r.alice.call("bomb:updateSettings", { code: r.code, playerId: r.host, lives: 9, fuseSeconds: 12, difficulty: "insane" });
+  assert.deepEqual(h.state().settings, { lives: 5, fuseSeconds: 30, showTimer: false, difficulty: "hard" });
+});
+
+test("lancement : 2 joueurs minimum et tout le monde prêt", async () => {
+  const h = harness();
+  const alice = h.connect();
+  const created = await alice.call("bomb:create", { name: "Alice" });
+  await readyAll(created.code, [alice, created.playerId]);
+  const alone = await alice.call("bomb:start", { code: created.code, playerId: created.playerId });
+  assert.equal(alone.ok, false);
+  assert.match(alone.error, /au moins 2/);
+
+  const bob = h.connect();
+  const joined = await bob.call("bomb:join", { code: created.code, name: "Bob" });
+  const waiting = await alice.call("bomb:start", { code: created.code, playerId: created.playerId });
+  assert.equal(waiting.ok, false);
+  assert.match(waiting.error, /prêts/);
+
+  await readyAll(created.code, [bob, joined.playerId]);
+  assert.equal((await alice.call("bomb:start", { code: created.code, playerId: created.playerId })).ok, true);
+  assert.equal(h.state().mode, "private");
+  assert.equal(h.state().phase, "playing", "un salon Bombe lance une partie Bombe");
+});
+
+test("timer masqué : l'heure d'explosion n'est pas envoyée mais la bombe explose à l'heure", async () => {
+  const h = harness();
+  const r = await privateRoom(h);
+  await r.alice.call("bomb:updateSettings", { code: r.code, playerId: r.host, showTimer: false, fuseSeconds: 15, lives: 2 });
+  await readyAll(r.code, [r.alice, r.host], [r.bob, r.guest]);
+  await r.alice.call("bomb:start", { code: r.code, playerId: r.host });
+  await h.advance(2400); // la première bombe apparaît 2,4 s après le lancement
+
+  const running = h.state();
+  assert.equal(running.lastEvent.type, "bomb");
+  assert.equal(running.showTimer, false);
+  assert.equal(running.fuseEndsAt, 0, "pas d'heure d'explosion côté client");
+  assert.equal(running.fuseMs, 0);
+  assert.equal(running.fuseLit, true, "la mèche brûle toujours");
+  const victim = running.holderId;
+
+  await h.advance(14_900);
+  assert.equal(h.state().lastEvent.type, "bomb", "pas d'explosion avant 15 s");
+  await h.advance(200);
+  const after = h.state();
+  assert.equal(after.lastEvent.type, "explode", "explosion à 15 s même timer masqué");
+  assert.equal(after.players.find(p => p.id === victim).lives, 1);
+});
+
+test("timer visible : durée fixe choisie par l'hôte", async () => {
+  const h = harness();
+  const r = await privateRoom(h);
+  await r.alice.call("bomb:updateSettings", { code: r.code, playerId: r.host, fuseSeconds: 25 });
+  await readyAll(r.code, [r.alice, r.host], [r.bob, r.guest]);
+  await r.alice.call("bomb:start", { code: r.code, playerId: r.host });
+  await h.advance(3000);
+  const s = h.state();
+  assert.equal(s.fuseMs, 25_000);
+  assert.equal(s.fuseEndsAt - s.serverNow, 25_000);
+});
+
+test("difficulté : mêmes paliers et probabilités que le Classique, salon privé uniquement", async () => {
+  const draw = async difficulty => {
+    const h = harness({ difficultyConfig: () => ({ categoryLevels: LEVELS, difficultyWeights: WEIGHTS }) });
+    const r = await privateRoom(h);
+    await r.alice.call("bomb:updateSettings", { code: r.code, playerId: r.host, difficulty });
+    const room = h.mode.rooms.get(r.code);
+    room.phase = "playing";
+    const counts = { beginner: 0, medium: 0, hard: 0 };
+    for (let i = 0; i < 600; i += 1) {
+      h.mode._startBomb(room, room.players[0]);
+      const tier = Object.keys(LEVELS).find(key => LEVELS[key].includes(room.category));
+      counts[tier] += 1;
+    }
+    return counts;
+  };
+
+  const beginner = await draw("beginner");
+  assert.equal(beginner.medium + beginner.hard, 0, "Débutant : uniquement des catégories faciles");
+
+  // « Dessert » (seule catégorie moyenne) n'est jouable que pour certaines
+  // lettres : sinon le tirage retombe sur les catégories faciles.
+  const medium = await draw("medium");
+  assert.equal(medium.hard, 0);
+  assert.ok(medium.medium / 600 > 0.2, `Moyen : ${JSON.stringify(medium)}`);
+
+  const hard = await draw("hard");
+  assert.ok(hard.hard > hard.beginner && hard.hard > 150, `Difficile : ${JSON.stringify(hard)}`);
+});
+
+test("partie publique Bombe : inchangée (mèche aléatoire 15–30 s, aucun réglage)", async () => {
+  const h = harness({ difficultyConfig: () => ({ categoryLevels: LEVELS, difficultyWeights: WEIGHTS }) });
+  const alice = h.connect();
+  const res = await alice.call("bomb:quick", { name: "Alice" });
+  assert.equal((await alice.call("bomb:updateSettings", { code: res.code, playerId: res.playerId, lives: 5 })).ok, false);
+  assert.equal((await alice.call("bomb:setReady", { code: res.code, playerId: res.playerId, ready: true })).ok, false);
+  await h.advance(12_000);
+  const s = h.state();
+  assert.equal(s.phase, "playing");
+  assert.ok(s.fuseMs >= 15_000 && s.fuseMs <= 30_000);
+  assert.ok(s.players.every(p => p.lives === START_LIVES));
+});
+
+test("vocal / chat / invitations : appartenance réelle au salon privé Bombe", async () => {
+  const h = harness();
+  const r = await privateRoom(h);
+  const membership = h.mode.membership(r.alice, { code: r.code, playerId: r.host });
+  assert.equal(membership.channel, `bomb:${r.code}`);
+  assert.deepEqual(membership.connectedPlayerIds.sort(), [r.host, r.guest].sort());
+  assert.equal(h.mode.membership(r.bob, { code: r.code, playerId: r.host }), null, "pas d'usurpation");
+  const outsider = h.connect();
+  assert.equal(h.mode.membership(outsider, { code: r.code, playerId: r.guest }), null);
+
+  const token = "a".repeat(48);
+  const h2 = harness();
+  const host = h2.connect();
+  const created = await host.call("bomb:create", { name: "Alice", walletToken: token });
+  assert.equal(h2.mode.canInvite(token, created.code), true);
+  assert.equal(h2.mode.canInvite("b".repeat(48), created.code), false);
+});
+
+test("niveau de progression affiché pour chaque joueur", async () => {
+  const h = harness({ levelFor: async token => (token === "a".repeat(48) ? 12 : 0) });
+  const alice = h.connect();
+  await alice.call("bomb:create", { name: "Alice", walletToken: "a".repeat(48) });
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.state().players[0].level, 12);
 });

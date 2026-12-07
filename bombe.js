@@ -113,6 +113,8 @@
     root?.remove();
     root = null;
     document.documentElement.classList.remove("ptb-bomb-open");
+    window.PtitBacPrivateLobby?.closeInvite?.();
+    try { window.PtitBacRoomComms?.sync?.(); } catch {}
   }
 
   function avatar(player, className = "") {
@@ -220,49 +222,138 @@
     }, 250);
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Salon privé : composant commun avec le Classique                     */
+  /* (private-lobby-v4.js), configuré avec les réglages Bombe.            */
+
+  const LIVES_OPTIONS = [1, 2, 3, 4, 5];
+  const FUSE_OPTIONS = [15, 20, 25, 30];
+  const DIFFICULTIES = ["beginner", "medium", "hard"];
+  const DIFFICULTY_LABELS = { beginner: "Débutant", medium: "Moyen", hard: "Difficile" };
+
+  function bombSettings() {
+    const raw = state?.settings || {};
+    return {
+      lives: LIVES_OPTIONS.includes(Number(raw.lives)) ? Number(raw.lives) : Number(state?.startLives) || 3,
+      fuseSeconds: FUSE_OPTIONS.includes(Number(raw.fuseSeconds)) ? Number(raw.fuseSeconds) : 20,
+      showTimer: raw.showTimer !== false,
+      difficulty: DIFFICULTIES.includes(raw.difficulty) ? raw.difficulty : "beginner"
+    };
+  }
+
+  function bombLaunchState() {
+    const min = Number(state.minPlayers) || 2;
+    const humansReady = state.players.every(player => player.isBot || (player.connected && player.ready));
+    if (state.players.length < min) return { ok: false, hint: `Il faut au moins ${min} joueurs pour lancer la partie.` };
+    if (!humansReady) return { ok: false, hint: "Tous les joueurs doivent être prêts." };
+    return { ok: true, hint: "" };
+  }
+
+  function bombPrivateConfig() {
+    const isHost = state.hostId === me.playerId;
+    const settings = bombSettings();
+    const mine = state.players.find(player => player.id === me.playerId);
+    const launch = bombLaunchState();
+    return {
+      variant: "bomb",
+      code: state.code,
+      title: "Salon Privé",
+      modeLabel: "BOMBE",
+      privacy: { label: "Privé", toggleable: false },
+      isHost,
+      settings: [
+        { key: "lives", label: "Nombre de vies", desc: "Vies de chaque joueur", icon: "/heart.png", value: String(settings.lives), editable: isHost },
+        { key: "fuseSeconds", label: "Temps", desc: "Compte à rebours", icon: "/lobby-clock.png", value: `${settings.fuseSeconds} s`, editable: isHost },
+        { key: "showTimer", label: "Affichage du timer", desc: "Visible des joueurs", icon: window.PtitBacPrivateLobby?.icons?.eye || "", kind: "toggle", on: settings.showTimer, editable: isHost },
+        { key: "difficulty", label: "Difficulté", desc: "Répartition des catégories", icon: "/difficulty.png", value: DIFFICULTY_LABELS[settings.difficulty], valueClass: `is-difficulty is-${settings.difficulty}`, editable: isHost }
+      ],
+      infoLines: [
+        "<b>Nombre de vies</b> : de 1 à 5 par joueur, uniquement pour cette partie (les vies de ton compte ne changent pas).",
+        "<b>Temps</b> : la mèche dure 15, 20, 25 ou 30 s et ne repart pas de zéro quand la bombe passe.",
+        "<b>Affichage du timer</b> : sur NON, le compte à rebours est caché, mais la bombe explose toujours à l’heure.",
+        "<b>Difficulté</b> — Débutant : 100 % de catégories faciles. Moyen : 30 % faciles, 70 % moyennes. Difficile : 20 % faciles, 30 % moyennes, 50 % difficiles."
+      ],
+      players: state.players.map(player => ({
+        id: player.id,
+        name: player.name,
+        avatarHtml: avatar(player),
+        level: Number(player.level) || 0,
+        isHost: player.id === state.hostId,
+        isSelf: player.id === me.playerId,
+        isBot: player.isBot === true,
+        ready: player.isBot || (player.connected && player.ready === true),
+        offline: !player.isBot && !player.connected,
+        canKick: isHost && player.id !== me.playerId
+      })),
+      maxPlayers: state.maxPlayers,
+      ready: mine?.ready === true,
+      canStart: launch.ok,
+      startHint: launch.ok
+        ? (isHost ? "Tout le monde est prêt : tu peux lancer la partie !" : "Tout le monde est prêt : l’hôte va lancer la partie.")
+        : launch.hint,
+      extraActions: isHost
+        ? `<button class="plv4-addbot" id="pbbBot" type="button" ${state.players.length >= state.maxPlayers ? "disabled" : ""}>+ Ajouter un bot</button>`
+        : ""
+    };
+  }
+
+  function cycle(list, current, dir) {
+    let index = list.indexOf(current);
+    if (index < 0) index = 0;
+    return list[(index + dir + list.length) % list.length];
+  }
+
+  function updateBombSetting(key, dir) {
+    const next = bombSettings();
+    if (key === "lives") next.lives = cycle(LIVES_OPTIONS, next.lives, dir);
+    else if (key === "fuseSeconds") next.fuseSeconds = cycle(FUSE_OPTIONS, next.fuseSeconds, dir);
+    else if (key === "difficulty") next.difficulty = cycle(DIFFICULTIES, next.difficulty, dir);
+    else if (key === "showTimer") next.showTimer = !next.showTimer;
+    else return;
+    root?.querySelectorAll("[data-plv4-step], [data-plv4-toggle]").forEach(button => { button.disabled = true; });
+    emit("bomb:updateSettings", next, res => {
+      if (res?.ok) return;
+      say(res?.error || "Impossible de modifier ce paramètre.");
+      render();
+    });
+  }
+
+  function renderPrivateLobby() {
+    const lobby = window.PtitBacPrivateLobby;
+    const cfg = bombPrivateConfig();
+    mount().innerHTML = lobby.markup(cfg);
+    root.classList.add("has-plv4");
+    lobby.bind(root.querySelector("main.plv4"), cfg, {
+      onBack: leave,
+      onStep: updateBombSetting,
+      onToggle: key => updateBombSetting(key, 1),
+      onReady: event => {
+        const button = event.currentTarget;
+        const mine = state.players.find(player => player.id === me.playerId);
+        button.disabled = true;
+        emit("bomb:setReady", { ready: !(mine?.ready === true) }, res => {
+          button.disabled = false;
+          if (!res?.ok) say(res?.error || "Connexion interrompue. Réessaie.");
+        });
+      },
+      onStart: event => {
+        const button = event.currentTarget;
+        if (button.disabled) return;
+        button.disabled = true;
+        emit("bomb:start", {}, res => {
+          if (res?.ok) return;
+          button.disabled = false;
+          say(res?.error || "Impossible de lancer la partie.");
+        });
+      },
+      onKick: targetId => emit("bomb:kick", { targetId })
+    });
+    root.querySelector("#pbbBot")?.addEventListener("click", () => emit("bomb:addBot"));
+  }
+
   function renderLobby() {
     if (state.mode === "quick") return renderQuickLobby();
-    const isHost = state.hostId === me.playerId;
-    const players = state.players.map(player => `
-      <li class="pbb-lobby-player ${player.id === state.hostId ? "is-host" : ""}">
-        <span class="pbb-lobby-avatar">${avatar(player)}</span>
-        <strong>${esc(player.name)}${player.id === me.playerId ? " <small>Toi</small>" : ""}</strong>
-        <span class="pbb-lobby-state">${player.isBot ? "Bot" : player.connected ? (player.id === state.hostId ? "Hôte" : "Prêt") : "Déconnecté"}</span>
-        ${isHost && player.id !== me.playerId ? `<button class="pbb-kick" data-kick="${esc(player.id)}" type="button" aria-label="Retirer ${esc(player.name)}">×</button>` : ""}
-      </li>`).join("");
-    const empty = Math.max(0, Math.min(state.maxPlayers, 8) - state.players.length);
-
-    mount().innerHTML = `
-      <main class="pbb-screen pbb-lobby">
-        ${header()}
-        <section class="pbb-lobby-head">
-          <h1>Salon Bombe</h1>
-          <button class="pbb-code" id="pbbCopy" type="button" aria-label="Copier le code ${esc(state.code)}">${esc(state.code)}<small>Copier</small></button>
-          <p>Partage ce code à tes amis · ${state.players.length}/${state.maxPlayers} joueurs</p>
-        </section>
-        <ul class="pbb-lobby-list">
-          ${players}
-          ${Array.from({ length: empty }, () => '<li class="pbb-lobby-player is-empty"><span class="pbb-lobby-avatar"></span><strong>Place libre</strong></li>').join("")}
-        </ul>
-        <section class="pbb-lobby-actions">
-          ${isHost ? `
-            <button class="pbb-secondary" id="pbbBot" type="button" ${state.players.length >= state.maxPlayers ? "disabled" : ""}>+ Ajouter un bot</button>
-            <button class="pbb-primary" id="pbbStart" type="button" ${state.players.length < 2 ? "disabled" : ""}>
-              ${state.players.length < 2 ? "En attente d’un 2ᵉ joueur…" : "Lancer la partie"}
-            </button>` : `
-            <div class="pbb-wait"><span class="pbb-spinner"></span>En attente de l’hôte…</div>`}
-        </section>
-      </main>`;
-
-    root.querySelector("#pbbBack").onclick = leave;
-    root.querySelector("#pbbCopy").onclick = async () => {
-      try { await navigator.clipboard.writeText(state.code); say("Code copié !"); } catch { say(`Code : ${state.code}`); }
-    };
-    root.querySelector("#pbbBot")?.addEventListener("click", () => emit("bomb:addBot"));
-    root.querySelector("#pbbStart")?.addEventListener("click", () => emit("bomb:start"));
-    root.querySelectorAll("[data-kick]").forEach(button => {
-      button.onclick = () => emit("bomb:kick", { targetId: button.dataset.kick });
-    });
+    return renderPrivateLobby();
   }
 
   /*
@@ -553,7 +644,7 @@
                   return `<circle cx="${(50 + 42 * Math.cos(a)).toFixed(2)}" cy="${(50 + 42 * Math.sin(a)).toFixed(2)}" r="${i % 3 === 0 ? 1.1 : .7}" style="--o:${(i * 0.23).toFixed(2)}"/>`;
                 }).join("")}
               </g>
-              <g class="pbb-timer ${state.fuseEndsAt ? "" : "is-empty"}">
+              <g class="pbb-timer ${state.fuseEndsAt ? "" : "is-empty"} ${state.showTimer === false ? "is-hidden" : ""}">
                 <circle cx="50" cy="50" r="${TIMER_RADIUS}" class="pbb-timer-track"/>
                 <circle cx="50" cy="50" r="${TIMER_RADIUS}" class="pbb-timer-fill"
                   style="stroke-dasharray:${TIMER_LENGTH.toFixed(2)};stroke-dashoffset:${(TIMER_LENGTH * (1 - fuseFraction())).toFixed(2)}"
@@ -565,7 +656,7 @@
           <div class="pbb-orbit ${holder ? "" : "is-hidden"}" aria-hidden="true">
             <img class="pbb-arrow" src="/bombe-arrow.png" alt="">
           </div>
-          <div style="--deco-t:${decoClock()}" class="pbb-bomb-wrap ${state.checking ? "is-checking" : ""} ${phase === "impact" ? "is-gone" : ""} ${state.fuseEndsAt ? "is-lit" : ""}">
+          <div style="--deco-t:${decoClock()}" class="pbb-bomb-wrap ${state.checking ? "is-checking" : ""} ${phase === "impact" ? "is-gone" : ""} ${state.fuseEndsAt || state.fuseLit ? "is-lit" : ""}">
             <img class="pbb-bomb" src="/bombe-bomb.png" alt="Bombe">
             <span class="pbb-fuse" aria-hidden="true">
               <i class="pbb-flame-outer"></i>
@@ -681,6 +772,9 @@
   function render() {
     if (!state) return unmount();
     if (state.phase === "lobby") return renderLobby();
+    root?.classList.remove("has-plv4");
+    window.PtitBacPrivateLobby?.closeInvite?.();
+    try { window.PtitBacRoomComms?.sync?.(); } catch {}
     clearInterval(countdownTimer);
     if (state.phase === "playing") return renderGame();
     return renderFinished();
@@ -726,13 +820,14 @@
    * Essaie de rejoindre un salon Bombe privé avec ce code.
    * onMissing() est appelé si ce n'est pas un code Bombe (salon Classique).
    */
-  function tryJoin(rawCode, onMissing = () => say("Salon introuvable.")) {
+  function tryJoin(rawCode, onMissing = () => say("Salon introuvable."), { onJoined = null } = {}) {
     const p = requireProfile();
     if (!p) return;
     const code = String(rawCode || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
     if (code.length !== 5) return say("Entre le code à 5 caractères.");
     socket.emit("bomb:join", { code, name: p.name, avatar: p.avatar, walletToken: walletToken() }, res => {
       if (!res?.ok && /introuvable/i.test(String(res?.error || ""))) return onMissing();
+      if (res?.ok && typeof onJoined === "function") onJoined();
       enter(res);
     });
   }
@@ -853,6 +948,23 @@
     if (socket.connected) reconnect();
   }
 
+  /** Vocal / chat du salon privé Bombe (lu par ui-runtime-v1.js). */
+  function commsContext() {
+    if (!root?.isConnected || !state || state.mode !== "private" || state.phase !== "lobby" || !me.code) return null;
+    const mine = state.players.find(player => player.id === me.playerId);
+    if (!mine) return null;
+    return {
+      playerId: me.playerId,
+      user: { id: mine.id, name: mine.name, avatar: mine.avatar },
+      state: {
+        mode: "private",
+        phase: "lobby",
+        code: state.code,
+        players: state.players.map(player => ({ id: player.id, name: player.name, avatar: player.avatar }))
+      }
+    };
+  }
+
   window.PtitBacBomb = {
     /** Bouton Bombe de l'accueil : recherche d'une partie publique. */
     open() {
@@ -863,7 +975,8 @@
     create,
     tryJoin,
     chooseMode,
-    close
+    close,
+    commsContext
   };
 
   start();

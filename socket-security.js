@@ -30,6 +30,8 @@ const EVENT_POLICIES = Object.freeze({
   "bomb:answer": Object.freeze({ limit:40, windowMs:10_000, scope:"socket", message:"Doucement, une réponse à la fois." }),
   "bomb:typing": Object.freeze({ limit:120, windowMs:10_000, scope:"socket" }),
   "bomb:addBot": Object.freeze({ limit:20, windowMs:60_000, scope:"socket" }),
+  "bomb:setReady": Object.freeze({ limit:40, windowMs:60_000, scope:"socket" }),
+  "bomb:updateSettings": Object.freeze({ limit:60, windowMs:60_000, scope:"socket", message:"Doucement avec les réglages." }),
 
   "game:rematchReady": Object.freeze({ limit:20, windowMs:10_000, scope:"socket" }),
   "game:restart": Object.freeze({ limit:10, windowMs:10_000, scope:"socket" }),

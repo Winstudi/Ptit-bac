@@ -294,6 +294,8 @@ html.ptb-bomb-open body { overflow: hidden; }
 }
 .pbb-timer.is-low .pbb-timer-fill { stroke: #ff8a1a; animation: pbb-low .5s ease-in-out infinite alternate; }
 .pbb-timer.is-empty .pbb-timer-fill { opacity: 0; }
+/* Timer masqué par l'hôte : seul l'affichage disparaît, la mèche brûle. */
+.pbb-timer.is-hidden { display: none; }
 
 /* Petites particules qui dérivent dans le décor */
 .pbb-motes { position: absolute; inset: 0; }
