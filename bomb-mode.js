@@ -1,0 +1,610 @@
+"use strict";
+
+/**
+ * Mode Bombe — serveur.
+ *
+ * Règles :
+ * - 2 à 8 joueurs, 3 vies chacun.
+ * - Une lettre est tirée pour chaque bombe ; une catégorie est affichée au
+ *   porteur. Une réponse valide (bonne lettre, bonne catégorie, pas encore
+ *   utilisée) passe la bombe au joueur suivant avec une nouvelle catégorie.
+ * - Réponse refusée ou déjà utilisée : le porteur garde la bombe.
+ * - La mèche dure 15 à 30 s (tirée au hasard, invisible) et ne se remet pas à
+ *   zéro quand la bombe passe. À l'explosion, le porteur perd une vie ;
+ *   à 0 vie il est éliminé. Le dernier joueur en vie gagne.
+ * - Les joueurs éliminés ou déconnectés sont sautés.
+ *
+ * Les salons Bombe vivent en mémoire (une partie dure quelques minutes) et
+ * sont indépendants des salons Classique.
+ */
+
+const crypto = require("node:crypto");
+const { CATEGORY_LISTS, lexiconKey } = require("./answer-lexicon.cjs");
+
+const MIN_PLAYERS = 2;
+const MAX_PLAYERS = 8;
+const START_LIVES = 3;
+const FUSE_MIN_MS = 15_000;
+const FUSE_MAX_MS = 30_000;
+const EXPLOSION_PAUSE_MS = 3_200;
+const FIRST_BOMB_DELAY_MS = 2_400;
+const ROOM_IDLE_MS = 30 * 60_000;
+const DISCONNECT_GRACE_MS = 45_000;
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const BOMB_LETTERS = "ABCDEFGHIJLMNOPRSTV".split("");
+const BOT_NAMES = ["Rex", "Luna", "Minto", "Kira", "Zeyko", "Nayo", "Panda", "Orion"];
+const BOT_AVATAR = "/avatar-bot.webp";
+
+// Catégories avec un lexique local : la validation est instantanée et les
+// bots savent y répondre. Une catégorie n'est tirée que si le lexique contient
+// au moins MIN_WORDS_FOR_LETTER réponses pour la lettre.
+const CATEGORIES = Object.freeze(Object.keys(CATEGORY_LISTS));
+const MIN_WORDS_FOR_LETTER = 4;
+
+const WORDS_BY_CATEGORY_LETTER = new Map();
+for (const [category, list] of Object.entries(CATEGORY_LISTS)) {
+  const byLetter = new Map();
+  for (const word of list) {
+    const key = lexiconKey(word);
+    if (!key) continue;
+    const letter = key.charAt(0).toUpperCase();
+    if (!byLetter.has(letter)) byLetter.set(letter, []);
+    byLetter.get(letter).push(word);
+  }
+  WORDS_BY_CATEGORY_LETTER.set(category, byLetter);
+}
+
+function wordsFor(category, letter) {
+  return WORDS_BY_CATEGORY_LETTER.get(category)?.get(letter) || [];
+}
+
+function categoriesForLetter(letter) {
+  return CATEGORIES.filter(category => wordsFor(category, letter).length >= MIN_WORDS_FOR_LETTER);
+}
+
+function pick(list) {
+  return list[crypto.randomInt(list.length)];
+}
+
+function randomFuse() {
+  return FUSE_MIN_MS + crypto.randomInt(FUSE_MAX_MS - FUSE_MIN_MS + 1);
+}
+
+function cleanName(value) {
+  return String(value || "").trim().replace(/\s+/g, " ").slice(0, 24);
+}
+
+function cleanAvatar(value) {
+  const raw = String(value || "").trim();
+  return /^\/[a-z0-9._-]{1,60}\.(?:webp|png)$/i.test(raw) ? raw : "";
+}
+
+function cleanCode(value) {
+  return String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 5);
+}
+
+function normalized(answer) {
+  return lexiconKey(answer);
+}
+
+function firstLetter(answer) {
+  return normalized(answer).charAt(0).toUpperCase();
+}
+
+function createBombMode(io, {
+  validateAnswer,
+  looksLikeRealWord = () => true,
+  now = () => Date.now(),
+  setTimer = setTimeout,
+  clearTimer = clearTimeout
+} = {}) {
+  const rooms = new Map();
+
+  function newCode() {
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      let code = "";
+      for (let i = 0; i < 5; i += 1) code += CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)];
+      if (!rooms.has(code)) return code;
+    }
+    throw new Error("Impossible de créer un code de salon.");
+  }
+
+  function channel(room) {
+    return `bomb:${room.code}`;
+  }
+
+  function alivePlayers(room) {
+    return room.players.filter(player => !player.eliminated);
+  }
+
+  function publicState(room) {
+    return {
+      code: room.code,
+      phase: room.phase,
+      hostId: room.hostId,
+      maxPlayers: MAX_PLAYERS,
+      startLives: START_LIVES,
+      players: room.players.map(player => ({
+        id: player.id,
+        name: player.name,
+        avatar: player.avatar,
+        lives: player.lives,
+        eliminated: player.eliminated,
+        connected: player.isBot || player.connected,
+        isBot: player.isBot
+      })),
+      holderId: room.holderId,
+      letter: room.letter,
+      category: room.category,
+      bombId: room.bombId,
+      passes: room.passes,
+      checking: room.checking,
+      usedCount: room.used.size,
+      lastEvent: room.lastEvent,
+      winnerId: room.winnerId,
+      serverNow: now()
+    };
+  }
+
+  function emit(room) {
+    room.touchedAt = now();
+    io.to(channel(room)).emit("bomb:state", publicState(room));
+  }
+
+  function clearTimers(room) {
+    for (const key of ["fuseTimer", "nextTimer", "botTimer"]) {
+      if (room[key]) clearTimer(room[key]);
+      room[key] = null;
+    }
+  }
+
+  function destroy(room) {
+    clearTimers(room);
+    for (const player of room.players) {
+      if (player.dropTimer) clearTimer(player.dropTimer);
+    }
+    rooms.delete(room.code);
+  }
+
+  function member(socket, payload) {
+    const room = rooms.get(cleanCode(payload?.code));
+    const player = room?.players.find(item => item.id === String(payload?.playerId || ""));
+    if (!room || !player || player.isBot || player.socketId !== socket.id) return {};
+    return { room, player };
+  }
+
+  function nextAliveAfter(room, playerId) {
+    const order = room.players;
+    if (!order.length) return null;
+    const start = Math.max(0, order.findIndex(player => player.id === playerId));
+    for (let step = 1; step <= order.length; step += 1) {
+      const candidate = order[(start + step) % order.length];
+      if (!candidate.eliminated && (candidate.isBot || candidate.connected)) return candidate;
+    }
+    // Personne de connecté : on garde un vivant, même déconnecté.
+    for (let step = 1; step <= order.length; step += 1) {
+      const candidate = order[(start + step) % order.length];
+      if (!candidate.eliminated) return candidate;
+    }
+    return null;
+  }
+
+  function drawCategory(room) {
+    const options = categoriesForLetter(room.letter).filter(category => category !== room.category);
+    return pick(options.length ? options : categoriesForLetter(room.letter));
+  }
+
+  function scheduleBot(room) {
+    if (room.botTimer) clearTimer(room.botTimer);
+    room.botTimer = null;
+    const holder = room.players.find(player => player.id === room.holderId);
+    if (!holder?.isBot || room.phase !== "playing") return;
+
+    const bombId = room.bombId;
+    const passes = room.passes;
+    // Un bot hésite parfois trop longtemps : la bombe peut lui exploser dessus.
+    const delay = 2_200 + crypto.randomInt(5_500) + (crypto.randomInt(100) < 15 ? 12_000 : 0);
+    room.botTimer = setTimer(() => {
+      room.botTimer = null;
+      if (room.phase !== "playing" || room.bombId !== bombId || room.passes !== passes || room.holderId !== holder.id) return;
+      const choices = wordsFor(room.category, room.letter).filter(word => !room.used.has(normalized(word)));
+      if (!choices.length) return;
+      submit(room, holder, pick(choices)).catch(() => {});
+    }, delay);
+  }
+
+  function startBomb(room, holder) {
+    clearTimers(room);
+    if (room.phase !== "playing") return;
+    room.bombId += 1;
+    room.letter = pick(BOMB_LETTERS.filter(letter => categoriesForLetter(letter).length >= 3));
+    room.category = null;
+    room.category = drawCategory(room);
+    room.used = new Set();
+    room.holderId = holder.id;
+    room.passes = 0;
+    room.checking = false;
+    room.fuseEndsAt = now() + randomFuse();
+    room.lastEvent = { type: "bomb", bombId: room.bombId, playerId: holder.id, at: now() };
+
+    const bombId = room.bombId;
+    room.fuseTimer = setTimer(() => explode(room, bombId), room.fuseEndsAt - now());
+    emit(room);
+    scheduleBot(room);
+  }
+
+  function finish(room, winner) {
+    clearTimers(room);
+    room.phase = "finished";
+    room.winnerId = winner?.id || null;
+    room.holderId = null;
+    room.checking = false;
+    room.lastEvent = { type: "finished", playerId: room.winnerId, at: now() };
+    emit(room);
+  }
+
+  function explode(room, bombId) {
+    if (room.phase !== "playing" || room.bombId !== bombId) return;
+    clearTimers(room);
+    const victim = room.players.find(player => player.id === room.holderId);
+    if (victim) {
+      victim.lives = Math.max(0, victim.lives - 1);
+      if (victim.lives === 0) victim.eliminated = true;
+    }
+    room.checking = false;
+    room.lastEvent = {
+      type: "explode",
+      bombId,
+      playerId: victim?.id || null,
+      eliminated: !!victim?.eliminated,
+      at: now()
+    };
+
+    const alive = alivePlayers(room);
+    if (alive.length <= 1) {
+      emit(room);
+      room.nextTimer = setTimer(() => finish(room, alive[0] || null), EXPLOSION_PAUSE_MS);
+      return;
+    }
+
+    room.holderId = null;
+    emit(room);
+    const nextHolder = nextAliveAfter(room, victim?.id);
+    room.nextTimer = setTimer(() => startBomb(room, nextHolder || alivePlayers(room)[0]), EXPLOSION_PAUSE_MS);
+  }
+
+  function refuse(room, holder, answer, reason) {
+    room.lastEvent = {
+      type: "refused",
+      bombId: room.bombId,
+      playerId: holder.id,
+      answer: String(answer).slice(0, 40),
+      reason,
+      at: now()
+    };
+    emit(room);
+  }
+
+  async function submit(room, holder, rawAnswer) {
+    const answer = String(rawAnswer || "").trim().replace(/\s+/g, " ").slice(0, 40);
+    if (room.phase !== "playing" || room.holderId !== holder.id) return { ok: false, error: "Ce n’est pas ton tour." };
+    if (room.checking) return { ok: false, error: "Vérification en cours…" };
+    if (!answer) return { ok: false, error: "Écris une réponse." };
+
+    const key = normalized(answer);
+    if (!key) return refuse(room, holder, answer, "Réponse non reconnue"), { ok: true, accepted: false };
+    if (firstLetter(answer) !== room.letter) {
+      refuse(room, holder, answer, `Doit commencer par ${room.letter}`);
+      return { ok: true, accepted: false };
+    }
+    if (room.used.has(key)) {
+      refuse(room, holder, answer, "Déjà utilisée");
+      return { ok: true, accepted: false };
+    }
+
+    const bombId = room.bombId;
+    const passes = room.passes;
+    const category = room.category;
+    room.checking = true;
+    emit(room);
+
+    let verdict;
+    try {
+      verdict = await validateAnswer({ category, letter: room.letter, answer });
+    } catch {
+      verdict = looksLikeRealWord(answer)
+        ? { valid: true, reason: "benefit_of_doubt" }
+        : { valid: false, reason: "Mot non reconnu" };
+    }
+
+    // La bombe a pu exploser, ou la partie s'arrêter, pendant la vérification.
+    if (room.phase !== "playing" || room.bombId !== bombId || room.passes !== passes || room.holderId !== holder.id) {
+      return { ok: true, accepted: false, late: true };
+    }
+    room.checking = false;
+
+    if (!verdict?.valid) {
+      refuse(room, holder, answer, verdict?.reason || "Réponse refusée");
+      return { ok: true, accepted: false };
+    }
+
+    room.used.add(key);
+    const next = nextAliveAfter(room, holder.id) || holder;
+    room.passes += 1;
+    room.holderId = next.id;
+    room.category = drawCategory(room);
+    room.lastEvent = {
+      type: "pass",
+      bombId,
+      playerId: holder.id,
+      toId: next.id,
+      answer: verdict.canonical || answer,
+      at: now()
+    };
+    emit(room);
+    scheduleBot(room);
+    return { ok: true, accepted: true };
+  }
+
+  function addPlayer(room, socket, { name, avatar, walletToken }) {
+    const player = {
+      id: crypto.randomBytes(8).toString("hex"),
+      socketId: socket.id,
+      walletToken: String(walletToken || "").slice(0, 64),
+      name,
+      avatar,
+      lives: START_LIVES,
+      eliminated: false,
+      connected: true,
+      isBot: false,
+      dropTimer: null
+    };
+    room.players.push(player);
+    socket.join(channel(room));
+    socket.data.bombRoom = room.code;
+    socket.data.bombPlayerId = player.id;
+    return player;
+  }
+
+  function removePlayer(room, player) {
+    if (player.dropTimer) clearTimer(player.dropTimer);
+    if (room.phase === "lobby") {
+      room.players = room.players.filter(item => item.id !== player.id);
+    } else {
+      player.connected = false;
+      if (room.phase === "playing" && !player.eliminated) {
+        player.eliminated = true;
+        player.lives = 0;
+        const alive = alivePlayers(room);
+        if (alive.length <= 1) return finish(room, alive[0] || null);
+        if (room.holderId === player.id) {
+          const next = nextAliveAfter(room, player.id);
+          clearTimers(room);
+          room.nextTimer = setTimer(() => startBomb(room, next || alive[0]), 800);
+        }
+      }
+    }
+
+    const humans = room.players.filter(item => !item.isBot && item.connected);
+    if (!humans.length) return destroy(room);
+    if (room.hostId === player.id || !room.players.some(item => item.id === room.hostId && item.connected)) {
+      room.hostId = humans[0].id;
+    }
+    emit(room);
+  }
+
+  function resetForRestart(room) {
+    clearTimers(room);
+    room.players = room.players.filter(player => player.isBot || player.connected);
+    for (const player of room.players) {
+      player.lives = START_LIVES;
+      player.eliminated = false;
+    }
+    Object.assign(room, {
+      phase: "lobby",
+      holderId: null,
+      letter: "",
+      category: "",
+      passes: 0,
+      checking: false,
+      used: new Set(),
+      lastEvent: null,
+      winnerId: null
+    });
+  }
+
+  function identity(payload) {
+    const name = cleanName(payload?.name);
+    if (!name) return { error: "Choisis d’abord un pseudo." };
+    return { name, avatar: cleanAvatar(payload?.avatar), walletToken: payload?.walletToken };
+  }
+
+  // Nettoyage des salons abandonnés.
+  const sweeper = setInterval(() => {
+    const limit = now() - ROOM_IDLE_MS;
+    for (const room of rooms.values()) {
+      if ((room.touchedAt || 0) < limit) destroy(room);
+    }
+  }, 5 * 60_000);
+  sweeper.unref?.();
+
+  io.on("connection", socket => {
+    socket.on("bomb:create", (payload = {}, cb = () => {}) => {
+      const who = identity(payload);
+      if (who.error) return cb({ ok: false, error: who.error });
+      const room = {
+        code: newCode(),
+        phase: "lobby",
+        hostId: "",
+        players: [],
+        holderId: null,
+        letter: "",
+        category: "",
+        bombId: 0,
+        passes: 0,
+        checking: false,
+        used: new Set(),
+        lastEvent: null,
+        winnerId: null,
+        fuseTimer: null,
+        nextTimer: null,
+        botTimer: null,
+        touchedAt: now()
+      };
+      rooms.set(room.code, room);
+      const player = addPlayer(room, socket, who);
+      room.hostId = player.id;
+      cb({ ok: true, code: room.code, playerId: player.id, state: publicState(room) });
+      emit(room);
+    });
+
+    socket.on("bomb:join", (payload = {}, cb = () => {}) => {
+      const who = identity(payload);
+      if (who.error) return cb({ ok: false, error: who.error });
+      const room = rooms.get(cleanCode(payload.code));
+      if (!room) return cb({ ok: false, error: "Salon Bombe introuvable." });
+      if (room.phase !== "lobby") return cb({ ok: false, error: "La partie a déjà commencé." });
+      if (room.players.length >= MAX_PLAYERS) return cb({ ok: false, error: "Le salon est complet (8 joueurs)." });
+      const player = addPlayer(room, socket, who);
+      cb({ ok: true, code: room.code, playerId: player.id, state: publicState(room) });
+      emit(room);
+    });
+
+    socket.on("bomb:reconnect", (payload = {}, cb = () => {}) => {
+      const room = rooms.get(cleanCode(payload.code));
+      const player = room?.players.find(item => item.id === String(payload.playerId || "") && !item.isBot);
+      if (!room || !player) return cb({ ok: false, error: "Partie terminée." });
+      if (player.dropTimer) clearTimer(player.dropTimer);
+      player.dropTimer = null;
+      player.socketId = socket.id;
+      player.connected = true;
+      socket.join(channel(room));
+      socket.data.bombRoom = room.code;
+      socket.data.bombPlayerId = player.id;
+      cb({ ok: true, code: room.code, playerId: player.id, state: publicState(room) });
+      emit(room);
+    });
+
+    socket.on("bomb:addBot", (payload = {}, cb = () => {}) => {
+      const { room, player } = member(socket, payload);
+      if (!room) return cb({ ok: false, error: "Salon introuvable." });
+      if (room.hostId !== player.id) return cb({ ok: false, error: "Seul l’hôte peut ajouter un bot." });
+      if (room.phase !== "lobby") return cb({ ok: false, error: "La partie a déjà commencé." });
+      if (room.players.length >= MAX_PLAYERS) return cb({ ok: false, error: "Le salon est complet." });
+      const used = new Set(room.players.map(item => item.name));
+      const name = BOT_NAMES.find(item => !used.has(item)) || `Bot ${room.players.length + 1}`;
+      room.players.push({
+        id: crypto.randomBytes(8).toString("hex"),
+        socketId: "",
+        name,
+        avatar: BOT_AVATAR,
+        lives: START_LIVES,
+        eliminated: false,
+        connected: true,
+        isBot: true
+      });
+      cb({ ok: true });
+      emit(room);
+    });
+
+    socket.on("bomb:kick", (payload = {}, cb = () => {}) => {
+      const { room, player } = member(socket, payload);
+      if (!room || room.hostId !== player.id || room.phase !== "lobby") return cb({ ok: false, error: "Action impossible." });
+      const target = room.players.find(item => item.id === String(payload.targetId || ""));
+      if (!target || target.id === player.id) return cb({ ok: false, error: "Joueur introuvable." });
+      room.players = room.players.filter(item => item.id !== target.id);
+      if (!target.isBot) {
+        const targetSocket = io.sockets.sockets.get(target.socketId);
+        targetSocket?.leave(channel(room));
+        targetSocket?.emit("bomb:kicked");
+      }
+      cb({ ok: true });
+      emit(room);
+    });
+
+    socket.on("bomb:start", (payload = {}, cb = () => {}) => {
+      const { room, player } = member(socket, payload);
+      if (!room) return cb({ ok: false, error: "Salon introuvable." });
+      if (room.hostId !== player.id) return cb({ ok: false, error: "Seul l’hôte peut lancer la partie." });
+      if (room.phase !== "lobby") return cb({ ok: false, error: "La partie a déjà commencé." });
+      if (room.players.length < MIN_PLAYERS) return cb({ ok: false, error: "Il faut au moins 2 joueurs." });
+      room.phase = "playing";
+      room.winnerId = null;
+      for (const item of room.players) {
+        item.lives = START_LIVES;
+        item.eliminated = false;
+      }
+      room.lastEvent = { type: "start", at: now() };
+      emit(room);
+      const first = pick(room.players);
+      room.nextTimer = setTimer(() => startBomb(room, first), FIRST_BOMB_DELAY_MS);
+      cb({ ok: true });
+    });
+
+    socket.on("bomb:typing", (payload = {}) => {
+      const { room, player } = member(socket, payload);
+      if (!room || room.phase !== "playing" || room.holderId !== player.id) return;
+      socket.to(channel(room)).emit("bomb:typing", {
+        playerId: player.id,
+        bombId: room.bombId,
+        text: String(payload.text || "").slice(0, 40)
+      });
+    });
+
+    socket.on("bomb:answer", async (payload = {}, cb = () => {}) => {
+      const { room, player } = member(socket, payload);
+      if (!room) return cb({ ok: false, error: "Salon introuvable." });
+      cb(await submit(room, player, payload.answer));
+    });
+
+    socket.on("bomb:restart", (payload = {}, cb = () => {}) => {
+      const { room, player } = member(socket, payload);
+      if (!room || room.hostId !== player.id || room.phase !== "finished") return cb({ ok: false, error: "Action impossible." });
+      resetForRestart(room);
+      cb({ ok: true });
+      emit(room);
+    });
+
+    socket.on("bomb:leave", (payload = {}, cb = () => {}) => {
+      const { room, player } = member(socket, payload);
+      if (room) {
+        socket.leave(channel(room));
+        delete socket.data.bombRoom;
+        removePlayer(room, player);
+      }
+      cb({ ok: true });
+    });
+
+    socket.on("disconnect", () => {
+      const room = rooms.get(socket.data.bombRoom);
+      const player = room?.players.find(item => item.id === socket.data.bombPlayerId);
+      if (!room || !player || player.socketId !== socket.id) return;
+      player.connected = false;
+      emit(room);
+      // Laisse le temps de revenir (rechargement, réseau mobile).
+      player.dropTimer = setTimer(() => {
+        player.dropTimer = null;
+        if (!player.connected) removePlayer(room, player);
+      }, DISCONNECT_GRACE_MS);
+    });
+  });
+
+  return {
+    rooms,
+    publicState,
+    // Exposés pour les tests.
+    _submit: submit,
+    _explode: explode,
+    _startBomb: startBomb
+  };
+}
+
+module.exports = {
+  createBombMode,
+  categoriesForLetter,
+  wordsFor,
+  BOMB_LETTERS,
+  START_LIVES,
+  MIN_PLAYERS,
+  MAX_PLAYERS
+};

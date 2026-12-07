@@ -80,7 +80,7 @@ test("v3 : une panne IA ne laisse jamais de réponse « non vérifiée »", () =
   assert.doesNotMatch(fallback, /markPendingUnverified/);
 
   const automatic = server.match(
-    /async function runAutomaticValidation\([\s\S]*?\n\}\n\n\nasync function reviewReportedAnswer/
+    /async function runAutomaticValidation\([\s\S]*?\n\}\n/
   )?.[0] || "";
   assert.match(automatic, /while \(pending\.length && Date\.now\(\) < deadline/);
   assert.match(automatic, /isPermanentAiFailure\(\)/);

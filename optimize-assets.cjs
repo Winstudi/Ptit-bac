@@ -13,6 +13,8 @@ const ASSETS = Object.freeze({
   "admin-crown.png": 384,
   "avatar-prestige.png": 640,
   "back-arrow.png": 320,
+  "bombe-arrow.png": 384,
+  "bombe-bomb.png": 512,
   "coin.png": 320,
   "create.png": 320,
   "difficulty.png": 384,

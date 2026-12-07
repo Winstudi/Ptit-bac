@@ -25,6 +25,12 @@ const EVENT_POLICIES = Object.freeze({
   "party:leave": Object.freeze({ limit:10, windowMs:60_000, scope:"identity" }),
   "party:shareRoom": Object.freeze({ limit:12, windowMs:60_000, scope:"identity" }),
 
+  "bomb:create": Object.freeze({ limit:12, windowMs:60_000, scope:"network", message:"Trop de salons créés. Réessaie dans un instant." }),
+  "bomb:join": Object.freeze({ limit:40, windowMs:60_000, scope:"network", message:"Trop de tentatives pour rejoindre un salon." }),
+  "bomb:answer": Object.freeze({ limit:40, windowMs:10_000, scope:"socket", message:"Doucement, une réponse à la fois." }),
+  "bomb:typing": Object.freeze({ limit:120, windowMs:10_000, scope:"socket" }),
+  "bomb:addBot": Object.freeze({ limit:20, windowMs:60_000, scope:"socket" }),
+
   "game:rematchReady": Object.freeze({ limit:20, windowMs:10_000, scope:"socket" }),
   "game:restart": Object.freeze({ limit:10, windowMs:10_000, scope:"socket" }),
   "shop:purchase": Object.freeze({ limit:12, windowMs:60_000, scope:"identity" }),

@@ -39,6 +39,7 @@ clés de correction automatique (`OPENAI_API_KEY`…), éventuellement
 | `mobile-runtime.js`, `app.js` | Noyau client : socket, session, rendu des écrans, événements partagés `ptitbac:screen-rendered` et `ptitbac:dom-updated`. |
 | `salons.js` / `salons.css` | Salons privé, public et rapide, choix des catégories, compte à rebours. |
 | `partie.js` / `partie.css` | Une partie : roue des lettres, réponses, attente, validation, résultats, en-têtes. |
+| `bombe.js` / `bombe.css` | Mode Bombe (écran plein écran indépendant). |
 | `amis.js` / `amis.css` | Amis et chat. |
 | `profil.css`, `profile-module-v1.js` | Profil. |
 | `ui-runtime-v1.js` | Habillage des salons (bouton « Prêt » de la partie rapide, réglages, cartes joueurs) et état admin. |
@@ -67,6 +68,8 @@ Pour réagir aux changements d'écran, écouter `ptitbac:screen-rendered` /
 | `db.js`, `db-migrations.js` | Connexion et schéma PostgreSQL (toutes les migrations sont ici). |
 | `quick-match-v2.js`, `game-loop-rules.js`, `room-mode-rules.js` | Recherche de joueurs et règles de partie. |
 | `public-bot-engine-v1.cjs` | Bots des salons publics et rapides. |
+| `bomb-mode.js` | Mode Bombe : salons, mèche, vies, bots (en mémoire). |
+| `answer-lexicon.cjs` | Lexique local de réponses courantes (validation instantanée). |
 | `validation-engine-v26.cjs`, `validation-cache-v25.cjs` | Correction automatique des réponses et son cache. |
 | `account-auth.js`, `socket-security.js`, `session-access.js` | Comptes et contrôle des messages temps réel. |
 | `*-service.js`, `*-hook.js` | Portefeuille, inventaire, progression, quêtes, boutique, coffres, amis, chat, admin. |
@@ -81,5 +84,5 @@ taille réellement affichée (×3 au maximum), puis l'inscrire dans
 
 ## Version
 
-`1.50.0`. Les tests automatiques ne remplacent pas un essai multijoueur sur
+`1.51.0`. Les tests automatiques ne remplacent pas un essai multijoueur sur
 le site déployé.

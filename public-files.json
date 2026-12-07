@@ -119,5 +119,9 @@
   "/salons.css",
   "/partie.js",
   "/partie.css",
-  "/bandeaux.css"
+  "/bandeaux.css",
+  "/bombe.js",
+  "/bombe.css",
+  "/bombe-bomb.png",
+  "/bombe-arrow.png"
 ]

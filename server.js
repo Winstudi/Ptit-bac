@@ -24,6 +24,7 @@ const {
 const validationEngine = require("./validation-engine-v26.cjs");
 const validationCacheStore = require("./validation-cache-v25.cjs");
 const { lexiconDecision } = require("./answer-lexicon.cjs");
+const { createBombMode } = require("./bomb-mode.js");
 const publicBotEngine = require("./public-bot-engine-v1.cjs");
 const {
   DEFAULT_COINS,
@@ -95,6 +96,12 @@ io.use((socket, next) => {
 // E5: protection centralisée avant les handlers fonctionnels.
 installSocketSecurity(io);
 
+// Mode Bombe : salons indépendants du mode Classique (bomb-mode.js).
+createBombMode(io, {
+  validateAnswer: (...args) => validateBombAnswer(...args),
+  looksLikeRealWord: answer => validationEngine.looksLikeRealWord(answer)
+});
+
 require("./friends-hook.js")(io, {
   canInvite: (token, code) => {
     const room = rooms.get(code);
@@ -118,7 +125,7 @@ require("./reward-chests-hook.js")(io);
 
 const PORT = process.env.PORT || 3000;
 const BUILD_VERSION = require("./package.json").version;
-const SOURCE_RELEASE = "1.50.0-stable";
+const SOURCE_RELEASE = "1.51.0-stable";
 const IS_RENDER = String(process.env.RENDER || "").toLowerCase() === "true";
 const RENDER_GIT_COMMIT = String(process.env.RENDER_GIT_COMMIT || "").trim();
 const PROCESS_STARTED_AT = Date.now();
@@ -2863,6 +2870,69 @@ async function runAutomaticValidation(room, roundAtStart) {
   }, 650);
 }
 
+
+/**
+ * Validation d'UNE réponse du mode Bombe : doit être rapide (quelques
+ * secondes au plus). Lexique → cache → mémoire → IA (6 s) → bénéfice du doute.
+ */
+const BOMB_AI_TIMEOUT_MS = 6000;
+
+async function validateBombAnswer({ category, letter, answer }) {
+  const known = lexiconDecision(category, answer);
+  if (known) return { valid: true, reason: "recognized" };
+
+  const cached = validationCache.get(validationCacheKey(category, answer));
+  if (cached && cached.engineVersion === VALIDATION_ENGINE_VERSION && ["valid", "invalid"].includes(cached.status)) {
+    return cached.status === "valid"
+      ? { valid: true, reason: "cache", canonical: cached.canonicalAnswer || "" }
+      : { valid: false, reason: cached.correction ? `Refusée (ex. : ${cached.correction})` : "Réponse refusée" };
+  }
+
+  const learned = learnedAnswers.get(learnedAnswerKey(category, answer));
+  if (learned && ["valid", "invalid"].includes(learned.status) && Number(learned.confidence || 0) >= 95) {
+    return { valid: learned.status === "valid", reason: learned.status === "valid" ? "learned" : "Réponse refusée" };
+  }
+
+  if (!OPENAI_API_KEY) {
+    return validationEngine.looksLikeRealWord(answer)
+      ? { valid: true, reason: "benefit_of_doubt" }
+      : { valid: false, reason: "Mot non reconnu" };
+  }
+
+  try {
+    const results = await callValidationModel(
+      [{ id: "bomb", category, answer }],
+      letter,
+      { review: false, timeoutMs: BOMB_AI_TIMEOUT_MS }
+    );
+    const decision = normalizeAiResult(results?.[0]);
+    if (decision && decision.verdict !== "uncertain") {
+      const valid = decision.verdict === "valid";
+      if (decision.confidence >= 80) {
+        validationCache.set(validationCacheKey(category, answer), {
+          engineVersion: VALIDATION_ENGINE_VERSION,
+          status: valid ? "valid" : "invalid",
+          reason: decision.reasonCode || "",
+          correction: decision.correction || "",
+          canonicalAnswer: decision.canonicalAnswer || "",
+          confidence: decision.confidence,
+          explanation: "",
+          updatedAt: Date.now()
+        });
+        saveValidationCache();
+      }
+      return valid
+        ? { valid: true, reason: "ai", canonical: decision.canonicalAnswer || "" }
+        : { valid: false, reason: decision.correction ? `Refusée (ex. : ${decision.correction})` : "Hors catégorie ou inconnue" };
+    }
+  } catch (err) {
+    console.warn("Mode Bombe : validation IA indisponible:", sanitizeOpenAIErrorMessage(err?.message));
+  }
+
+  return validationEngine.looksLikeRealWord(answer)
+    ? { valid: true, reason: "benefit_of_doubt" }
+    : { valid: false, reason: "Mot non reconnu" };
+}
 
 async function reviewReportedAnswer(report) {
   if (!OPENAI_API_KEY) throw new OpenAIRequestError("IA non configurée", { code: "not_configured", retryable: false });
