@@ -2819,8 +2819,11 @@
     setScreen(`
       <main class="screen catv3 ${reveal ? "is-reveal" : ""}" style="--rows:${rows}" data-count="${categories.length}">
         <div class="catv3-decor" aria-hidden="true">
-          <span class="catv3-tile is-a">A</span><span class="catv3-tile is-b">B</span>
+          <span class="catv3-halo is-violet"></span><span class="catv3-halo is-magenta"></span>
+          <span class="catv3-tile is-a">A</span><span class="catv3-tile is-b">B</span><span class="catv3-tile is-c">C</span>
           <i class="catv3-ray is-1"></i><i class="catv3-ray is-2"></i><i class="catv3-ray is-3"></i><i class="catv3-ray is-4"></i>
+          <span class="catv3-sheet"></span>
+          <span class="catv3-sparkles"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
         </div>
 
         <header class="catv3-header">
@@ -2850,10 +2853,12 @@
         </section>
 
         <section class="catv3-chooser ${host ? "is-me" : ""}" data-chooser-id="${escapeHtml(String(chooser?.id || ""))}" role="status">
-          <div class="catv3-chooser-avatar cat-existing-chooser-avatar">
-            <img src="${escapeHtml(categoryChooserAvatar(chooser))}" alt="" draggable="false">
+          <div class="catv3-chooser-figure">
+            <div class="catv3-chooser-avatar cat-existing-chooser-avatar">
+              <img src="${escapeHtml(categoryChooserAvatar(chooser))}" alt="" draggable="false">
+            </div>
+            <img class="catv3-crown" src="/admin-crown.png" alt="" draggable="false">
           </div>
-          <img class="catv3-crown" src="/admin-crown.png" alt="" draggable="false">
           <div class="catv3-chooser-copy">
             <small>C’est à</small>
             <strong>${escapeHtml(chooserName)}</strong>

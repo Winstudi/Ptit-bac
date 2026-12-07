@@ -738,3 +738,291 @@ main.catv3 .catv3-confirm:disabled { opacity:.75; }
   color:#fff !important;
 }
 
+
+/* =========================================================
+   FINITIONS V3.1 — rendu plus premium (visuel uniquement)
+   ========================================================= */
+
+/* ---------- Arrière-plan : halos, lettres, particules, feuille ---------- */
+
+.catv3-halo {
+  position:absolute;
+  border-radius:50%;
+  filter:blur(calc(30 * var(--u)));
+  opacity:.55;
+}
+
+.catv3-halo.is-violet {
+  left:-18%;
+  top:34%;
+  width:70%;
+  aspect-ratio:1;
+  background:radial-gradient(circle,rgba(120,60,255,.55),transparent 68%);
+}
+
+.catv3-halo.is-magenta {
+  right:-22%;
+  top:58%;
+  width:72%;
+  aspect-ratio:1;
+  background:radial-gradient(circle,rgba(255,70,200,.38),transparent 68%);
+}
+
+.catv3-tile {
+  background:linear-gradient(155deg,rgba(110,70,220,.45),rgba(50,24,130,.35));
+  border-color:rgba(180,140,255,.42);
+  box-shadow:0 0 calc(14 * var(--u)) rgba(140,90,255,.35),inset 0 calc(3 * var(--u)) 0 rgba(255,255,255,.12);
+  color:rgba(220,200,255,.72);
+  text-shadow:0 0 calc(8 * var(--u)) rgba(200,150,255,.6);
+  animation:catv3Float 6s ease-in-out infinite;
+}
+
+.catv3-tile.is-b { animation-delay:-2s; }
+
+.catv3-tile.is-c {
+  left:auto;
+  right:calc(46 * var(--u));
+  top:calc(560 * var(--u));
+  width:calc(60 * var(--u));
+  height:calc(60 * var(--u));
+  font-size:calc(34 * var(--u));
+  opacity:.55;
+  transform:rotate(14deg);
+  animation-delay:-4s;
+}
+
+@keyframes catv3Float {
+  0%,100% { translate:0 0; }
+  50% { translate:0 calc(-8 * var(--u)); }
+}
+
+/* Feuille de Petit Bac en filigrane (lignes et colonnes de la grille de jeu) */
+.catv3-sheet {
+  position:absolute;
+  left:4%;
+  right:4%;
+  bottom:3%;
+  height:34%;
+  opacity:.07;
+  background:
+    repeating-linear-gradient(0deg,#c9b4ff 0 1px,transparent 1px calc(54 * var(--u))),
+    repeating-linear-gradient(90deg,#c9b4ff 0 1px,transparent 1px calc(170 * var(--u)));
+  -webkit-mask-image:radial-gradient(ellipse at 50% 60%,#000 30%,transparent 72%);
+  mask-image:radial-gradient(ellipse at 50% 60%,#000 30%,transparent 72%);
+}
+
+/* Particules lumineuses */
+.catv3-sparkles i {
+  position:absolute;
+  width:max(2px,calc(6 * var(--u)));
+  height:max(2px,calc(6 * var(--u)));
+  border-radius:50%;
+  background:#f3e3ff;
+  box-shadow:0 0 calc(10 * var(--u)) 1px rgba(220,160,255,.9);
+  opacity:.6;
+  animation:catv3Twinkle 3.6s ease-in-out infinite;
+}
+
+.catv3-sparkles i:nth-child(1) { left:8%;  top:18%; }
+.catv3-sparkles i:nth-child(2) { left:91%; top:28%; animation-delay:-.8s; }
+.catv3-sparkles i:nth-child(3) { left:5%;  top:47%; animation-delay:-1.6s; }
+.catv3-sparkles i:nth-child(4) { left:95%; top:52%; animation-delay:-2.2s; background:#ffd6f3; }
+.catv3-sparkles i:nth-child(5) { left:30%; top:31%; animation-delay:-2.9s; opacity:.4; }
+.catv3-sparkles i:nth-child(6) { left:72%; top:35%; animation-delay:-1.2s; opacity:.4; }
+.catv3-sparkles i:nth-child(7) { left:12%; top:84%; animation-delay:-3.1s; }
+.catv3-sparkles i:nth-child(8) { left:86%; top:88%; animation-delay:-.4s; background:#ffd6f3; }
+
+@keyframes catv3Twinkle {
+  0%,100% { opacity:.15; transform:scale(.6); }
+  50% { opacity:.85; transform:scale(1); }
+}
+
+/* ---------- En-tête et étapes : bordures harmonisées ---------- */
+
+main.catv3 .catv3-back,
+.catv3-coins {
+  border-color:transparent;
+  background:
+    linear-gradient(180deg,rgba(42,18,100,.92),rgba(24,10,66,.92)) padding-box,
+    linear-gradient(135deg,#d58bff,#8a4cff 55%,#ff5fd2) border-box;
+  box-shadow:0 0 calc(16 * var(--u)) rgba(179,92,255,.5),inset 0 calc(2 * var(--u)) 0 rgba(255,255,255,.12);
+}
+
+.catv3-steps b {
+  background:radial-gradient(circle at 50% 30%,#2c1670,#140a3c);
+  box-shadow:inset 0 calc(2 * var(--u)) 0 rgba(255,255,255,.1);
+}
+
+.catv3-steps li.is-current b {
+  background:radial-gradient(circle at 50% 30%,#4a1c86,#1d0b4c);
+}
+
+.catv3-title p {
+  background:linear-gradient(180deg,rgba(54,26,120,.7),rgba(28,12,78,.7));
+  box-shadow:inset 0 calc(2 * var(--u)) 0 rgba(255,255,255,.08);
+}
+
+/* ---------- Carte du joueur désigné ---------- */
+
+.catv3-chooser {
+  border-color:transparent;
+  background:
+    radial-gradient(ellipse at 18% 50%,rgba(255,95,210,.20),transparent 55%),
+    linear-gradient(160deg,rgba(66,26,138,.95),rgba(32,12,88,.95) 70%) padding-box,
+    linear-gradient(110deg,#ff6fd8,#b35cff 45%,#7a4cff) border-box;
+  box-shadow:
+    0 0 calc(26 * var(--u)) rgba(200,90,255,.55),
+    0 calc(10 * var(--u)) calc(24 * var(--u)) rgba(8,2,30,.45),
+    inset 0 calc(3 * var(--u)) 0 rgba(255,255,255,.12);
+  grid-template-columns:auto minmax(0,1fr);
+  gap:calc(44 * var(--u));
+  padding:calc(18 * var(--u)) calc(34 * var(--u)) calc(18 * var(--u)) calc(70 * var(--u));
+}
+
+.catv3-chooser.is-me {
+  border-color:transparent;
+  box-shadow:
+    0 0 calc(30 * var(--u)) rgba(255,95,210,.65),
+    0 calc(10 * var(--u)) calc(24 * var(--u)) rgba(8,2,30,.45),
+    inset 0 calc(3 * var(--u)) 0 rgba(255,255,255,.14);
+}
+
+/* La couronne suit le cadre de l'avatar (coin supérieur gauche). */
+.catv3-chooser-figure {
+  position:relative;
+  flex:0 0 auto;
+}
+
+.catv3-chooser .catv3-crown {
+  left:calc(-30 * var(--u));
+  top:calc(-46 * var(--u));
+  width:calc(84 * var(--u));
+  transform:rotate(-18deg);
+  filter:
+    drop-shadow(0 calc(3 * var(--u)) calc(4 * var(--u)) rgba(40,10,0,.45))
+    drop-shadow(0 0 calc(12 * var(--u)) rgba(255,210,58,.75));
+  z-index:3;
+}
+
+.catv3-chooser-avatar {
+  border-color:transparent;
+  padding:calc(6 * var(--u));
+  background:
+    linear-gradient(145deg,#7c46ff,#3a1e9c) padding-box,
+    linear-gradient(145deg,#ffb3ef,#c46bff 45%,#6a3cff) border-box;
+  box-shadow:
+    0 0 calc(18 * var(--u)) rgba(214,110,255,.7),
+    0 calc(6 * var(--u)) calc(14 * var(--u)) rgba(10,2,40,.5);
+}
+
+.catv3-chooser-avatar > img:not(.ptb-equipped-frame-overlay) {
+  box-shadow:inset 0 0 0 max(1px,calc(2 * var(--u))) rgba(255,255,255,.18);
+  background:radial-gradient(circle at 50% 35%,#8c5cff,#3a1e9c);
+}
+
+.catv3-chooser-copy {
+  align-self:center;
+  gap:0;
+}
+
+.catv3-chooser-copy small,
+.catv3-chooser-copy span {
+  font-size:max(12px,calc(29 * var(--u)));
+  color:#e9ddff;
+  letter-spacing:.01em;
+}
+
+.catv3-chooser-copy strong {
+  margin:calc(2 * var(--u)) 0;
+  font-size:max(22px,calc(58 * var(--u)));
+  line-height:1.05;
+  background:linear-gradient(180deg,#fff6dc 10%,#ffd36b 90%);
+  -webkit-background-clip:text;
+  background-clip:text;
+  color:transparent;
+  text-shadow:none;
+  filter:drop-shadow(0 0 calc(8 * var(--u)) rgba(255,200,90,.45)) drop-shadow(0 2px 1px rgba(40,10,60,.6));
+}
+
+/* ---------- Cartes des catégories ---------- */
+
+.catv3-card {
+  border-color:transparent;
+  background:
+    radial-gradient(ellipse 70% 55% at 50% 34%,rgba(170,110,255,.42),transparent 70%) padding-box,
+    linear-gradient(180deg,#3a2296 0%,#2a1678 45%,#1a0d52 100%) padding-box,
+    linear-gradient(160deg,rgba(220,170,255,.95),rgba(150,90,255,.75) 45%,rgba(255,95,210,.7)) border-box;
+  box-shadow:
+    0 0 calc(16 * var(--u)) rgba(160,95,255,.45),
+    0 calc(10 * var(--u)) calc(18 * var(--u)) rgba(6,2,28,.55),
+    inset 0 calc(4 * var(--u)) 0 rgba(255,255,255,.14),
+    inset 0 calc(-10 * var(--u)) calc(18 * var(--u)) rgba(10,4,40,.45);
+}
+
+/* Reflet doux en haut de carte */
+.catv3-card::before {
+  content:"";
+  position:absolute;
+  left:6%;
+  right:6%;
+  top:0;
+  height:22%;
+  border-radius:0 0 50% 50% / 0 0 100% 100%;
+  background:radial-gradient(ellipse 80% 100% at 50% 0%,rgba(255,255,255,.10),transparent 75%);
+  pointer-events:none;
+}
+
+.catv3-icon {
+  position:relative;
+  filter:
+    drop-shadow(0 calc(5 * var(--u)) calc(6 * var(--u)) rgba(0,0,0,.45))
+    drop-shadow(0 0 calc(12 * var(--u)) rgba(190,140,255,.35));
+}
+
+.catv3-card strong {
+  position:relative;
+  color:#fff;
+  text-shadow:
+    0 0 calc(8 * var(--u)) rgba(190,130,255,.55),
+    0 2px 2px rgba(10,2,40,.85),
+    0 0 1px rgba(10,2,40,.9);
+  letter-spacing:.01em;
+}
+
+/* ---------- Boutons : mêmes bordures dégradées ---------- */
+
+main.catv3 .catv3-reroll {
+  border-color:transparent;
+  background:
+    linear-gradient(180deg,rgba(54,18,110,.9),rgba(30,10,76,.9)) padding-box,
+    linear-gradient(110deg,#ff6fd8,#c46bff 60%,#8a4cff) border-box;
+}
+
+main.catv3 .catv3-reroll:disabled {
+  background:
+    linear-gradient(180deg,rgba(44,26,90,.85),rgba(28,16,64,.85)) padding-box,
+    linear-gradient(110deg,rgba(170,150,220,.5),rgba(170,150,220,.5)) border-box;
+}
+
+main.catv3 .catv3-confirm {
+  border-color:transparent;
+  background:
+    linear-gradient(180deg,#c06bff 0%,#9238f0 50%,#6a1fc8 100%) padding-box,
+    linear-gradient(160deg,#ffd0fb,#e58cff 50%,#a35cff) border-box;
+  box-shadow:
+    0 0 calc(26 * var(--u)) rgba(190,90,255,.75),
+    0 calc(10 * var(--u)) calc(20 * var(--u)) rgba(10,2,40,.5),
+    inset 0 calc(4 * var(--u)) 0 rgba(255,255,255,.35);
+}
+
+.catv3-wait {
+  border-color:transparent;
+  background:
+    linear-gradient(180deg,rgba(48,22,118,.9),rgba(28,12,82,.92)) padding-box,
+    linear-gradient(110deg,rgba(255,111,216,.7),rgba(179,92,255,.7)) border-box;
+}
+
+@media (prefers-reduced-motion:reduce) {
+  .catv3-tile,
+  .catv3-sparkles i { animation:none !important; }
+}
