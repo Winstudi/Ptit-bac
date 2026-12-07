@@ -5,7 +5,6 @@ const assert = require("node:assert/strict");
 
 const {
   ADMIN_DEFAULT_POLICY,
-  DEFAULT_ADMIN_ACCOUNT_EMAIL,
   EVENT_POLICIES,
   NON_ADMIN_PAYLOAD_LIMIT,
   createRateLimiter,
@@ -43,7 +42,6 @@ function fakeSocket({
 }
 
 function authorizeAdmin(socket, token = "a".repeat(48)) {
-  socket.data.accountEmail = DEFAULT_ADMIN_ACCOUNT_EMAIL;
   socket.data.isAccountAdmin = true;
   socket.data.accountWalletToken = token;
   return token;
@@ -277,4 +275,26 @@ test("la récompense pub de développement est limitée", () => {
   assert.equal(blocked.dispatched, false);
   assert.equal(blocked.response?.rateLimited, true);
   security.stop();
+});
+
+
+test("le rôle admin ne dépend d'aucune adresse e-mail, même déclarée dans l'environnement", () => {
+  const saved = process.env.PTITBAC_ADMIN_EMAIL;
+  process.env.PTITBAC_ADMIN_EMAIL = "admin@example.com";
+  try {
+    const io = fakeIo();
+    const socket = fakeSocket();
+    socket.data.accountEmail = "admin@example.com";
+    socket.data.accountWalletToken = "a".repeat(48);
+
+    installSocketSecurity(io);
+    connect(io, socket);
+
+    const blocked = send(socket, "admin:playerLookup", { walletToken: "a".repeat(48) });
+    assert.equal(blocked.dispatched, false);
+    assert.equal(blocked.response?.ok, false);
+  } finally {
+    if (saved === undefined) delete process.env.PTITBAC_ADMIN_EMAIL;
+    else process.env.PTITBAC_ADMIN_EMAIL = saved;
+  }
 });

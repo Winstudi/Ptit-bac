@@ -2,7 +2,6 @@
 
 const { createAccountAuthService } = require("./account-auth.js");
 
-const DEFAULT_ADMIN_ACCOUNT_EMAIL = ""; // Compatibilité : les rôles ne dépendent plus des e-mails.
 
 function normalizeAccountEmail(value) {
   return String(value || "").trim().toLowerCase().slice(0, 254);
@@ -19,11 +18,6 @@ function installAccountAuth(io, options = {}) {
 
   const service = options.service || createAccountAuthService(options);
   const database = options.getPool || (() => require("./db.js").getPool());
-  const adminAccountEmail = normalizeAccountEmail(
-    options.adminEmail ||
-    process.env.PTITBAC_ADMIN_EMAIL ||
-    DEFAULT_ADMIN_ACCOUNT_EMAIL
-  );
 
   function reply(ack, payload) {
     if (typeof ack === "function") ack(payload);
@@ -204,13 +198,11 @@ function installAccountAuth(io, options = {}) {
 
   const installed = {
     service,
-    connectionHandler,
-    adminAccountEmail
+    connectionHandler
   };
   io.__ptitBacAccountAuthInstalled = installed;
   return installed;
 }
 
 module.exports = installAccountAuth;
-module.exports.DEFAULT_ADMIN_ACCOUNT_EMAIL = DEFAULT_ADMIN_ACCOUNT_EMAIL;
 module.exports.normalizeAccountEmail = normalizeAccountEmail;

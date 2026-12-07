@@ -14,8 +14,6 @@ const ADMIN_DEFAULT_POLICY = Object.freeze({
   message: "Trop de requêtes administrateur."
 });
 
-const DEFAULT_ADMIN_ACCOUNT_EMAIL = ""; // Compatibilité : les rôles ne dépendent plus des e-mails.
-
 const EVENT_POLICIES = Object.freeze({
   "party:get": Object.freeze({ limit:30, windowMs:60_000, scope:"identity" }),
   "party:create": Object.freeze({ limit:6, windowMs:60_000, scope:"identity" }),
@@ -234,10 +232,6 @@ function safeText(value, max = 120) {
   return String(value || "").trim().slice(0, max);
 }
 
-function normalizeAccountEmail(value) {
-  return safeText(value, 254).toLowerCase();
-}
-
 function walletToken(value) {
   const token = safeText(value, 64);
   return /^[a-f0-9]{48}$/i.test(token) ? token.toLowerCase() : "";
@@ -373,11 +367,6 @@ function installSocketSecurity(io, options = {}) {
   const access = options.access || require("./session-access.js").createSessionAccess();
   const policies = options.policies || EVENT_POLICIES;
   const globalPolicy = options.globalPolicy || GLOBAL_POLICY;
-  const adminAccountEmail = normalizeAccountEmail(
-    options.adminEmail ||
-    process.env.PTITBAC_ADMIN_EMAIL ||
-    DEFAULT_ADMIN_ACCOUNT_EMAIL
-  );
 
   io.use((socket, nextConnection) => {
     let packetTail = Promise.resolve();
@@ -402,7 +391,7 @@ function installSocketSecurity(io, options = {}) {
 
       if (
         eventName.startsWith("admin:") &&
-        !isAuthorizedAdminSocket(socket, adminAccountEmail)
+        !isAuthorizedAdminSocket(socket)
       ) {
         if (eventName === "admin:status") {
           callback?.({
@@ -521,9 +510,7 @@ function installSocketSecurity(io, options = {}) {
   });
 
   if (typeof io.on === "function" && options.installAccountAuth !== false) {
-    require("./auth-hook.js")(io, {
-      adminEmail: adminAccountEmail
-    });
+    require("./auth-hook.js")(io);
   }
 
   const pruneTimer = setInterval(
@@ -543,11 +530,9 @@ function installSocketSecurity(io, options = {}) {
 module.exports = {
   GLOBAL_POLICY,
   ADMIN_DEFAULT_POLICY,
-  DEFAULT_ADMIN_ACCOUNT_EMAIL,
   EVENT_POLICIES,
   NON_ADMIN_PAYLOAD_LIMIT,
   ADMIN_PAYLOAD_LIMIT,
-  normalizeAccountEmail,
   walletToken,
   isAuthorizedAdminSocket,
   clientNetworkKey,
