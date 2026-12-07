@@ -351,3 +351,67 @@ html.ptb-bomb-open body { overflow: hidden; }
   .pbb-arena { width: min(100%, 360px); }
   .pbb-prompt-cat strong { font-size: 20px; }
 }
+
+/* Partie publique : recherche de joueurs */
+.pbb-search { text-align: center; display: grid; justify-items: center; gap: 4px; }
+.pbb-search-bomb { position: relative; width: 120px; height: 120px; display: grid; place-items: center; }
+.pbb-search-bomb img { width: 100px; animation: pbb-wobble 1.1s ease-in-out infinite; filter: drop-shadow(0 0 18px rgba(176, 108, 255, .7)); }
+.pbb-search-ring {
+  position: absolute; inset: 0; border-radius: 50%;
+  border: 3px solid rgba(155, 107, 255, .7);
+  animation: pbb-ping 1.6s ease-out infinite;
+}
+.pbb-search h1 { margin: 4px 0 0; font-size: 24px; }
+.pbb-search p { margin: 0; color: var(--pbb-muted); }
+.pbb-search p b { color: var(--pbb-gold); font-size: 18px; }
+.pbb-quick-list { grid-template-columns: repeat(3, 1fr); }
+.pbb-quick-list .pbb-lobby-avatar { width: 52px; height: 52px; }
+.pbb-lobby-player.is-in { animation: pbb-pop .35s ease-out; }
+.pbb-lobby-player.is-searching { opacity: .55; }
+.pbb-rules-compact b { background: transparent; font-size: 20px; }
+@keyframes pbb-ping { from { transform: scale(.8); opacity: 1; } to { transform: scale(1.35); opacity: 0; } }
+@keyframes pbb-pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+/* Choix du mode pour « Créer un salon » */
+.pbb-picker {
+  position: fixed; inset: 0; z-index: 9100;
+  display: grid; align-items: end; justify-items: center;
+  background: rgba(6, 4, 24, .65);
+  backdrop-filter: blur(3px);
+  animation: pbb-fade .2s ease-out;
+}
+.pbb-picker-sheet {
+  width: min(100%, 520px); box-sizing: border-box;
+  padding: 18px 16px calc(env(safe-area-inset-bottom, 0px) + 16px);
+  border-radius: 26px 26px 0 0;
+  background: linear-gradient(180deg, #1c1462, #0e0a35);
+  border: 2px solid #6d4dff; border-bottom: 0;
+  box-shadow: 0 -10px 40px rgba(109, 77, 255, .45);
+  display: grid; gap: 12px;
+  color: #f4efff;
+  animation: pbb-rise .25s ease-out;
+}
+.pbb-picker-sheet h2 { margin: 0 0 4px; text-align: center; font-size: 21px; }
+.pbb-picker-choice {
+  display: grid; grid-template-columns: 64px 1fr; grid-template-rows: auto auto;
+  column-gap: 14px; align-items: center; text-align: left;
+  padding: 12px 14px; border-radius: 20px;
+  border: 2px solid rgba(155, 107, 255, .6);
+  background: rgba(32, 24, 96, .9); color: inherit; font: inherit; cursor: pointer;
+}
+.pbb-picker-choice strong { font-size: 20px; }
+.pbb-picker-choice small { grid-column: 2; color: #b9a9ff; }
+.pbb-picker-art {
+  grid-row: 1 / span 2; width: 64px; height: 64px; border-radius: 16px;
+  display: grid; place-items: center; font-weight: 900; font-size: 18px; letter-spacing: 1px;
+  background: linear-gradient(180deg, #ffb13d, #ff7a1a); color: #fff;
+}
+.pbb-picker-choice.is-bomb { border-color: #ff7bd8; }
+.pbb-picker-choice.is-bomb .pbb-picker-art { background: #120d45; }
+.pbb-picker-art img { width: 54px; }
+.pbb-picker-cancel {
+  min-height: 48px; border-radius: 16px; border: 0;
+  background: transparent; color: #b9a9ff; font: inherit; font-weight: 800; cursor: pointer;
+}
+@keyframes pbb-fade { from { opacity: 0; } }
+@keyframes pbb-rise { from { transform: translateY(40px); opacity: 0; } }

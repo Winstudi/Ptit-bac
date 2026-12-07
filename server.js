@@ -97,7 +97,8 @@ io.use((socket, next) => {
 installSocketSecurity(io);
 
 // Mode Bombe : salons indépendants du mode Classique (bomb-mode.js).
-createBombMode(io, {
+const bombMode = createBombMode(io, {
+  isCodeTaken: code => rooms.has(code),
   validateAnswer: (...args) => validateBombAnswer(...args),
   looksLikeRealWord: answer => validationEngine.looksLikeRealWord(answer)
 });
@@ -125,7 +126,7 @@ require("./reward-chests-hook.js")(io);
 
 const PORT = process.env.PORT || 3000;
 const BUILD_VERSION = require("./package.json").version;
-const SOURCE_RELEASE = "1.51.0-stable";
+const SOURCE_RELEASE = "1.52.0-stable";
 const IS_RENDER = String(process.env.RENDER || "").toLowerCase() === "true";
 const RENDER_GIT_COMMIT = String(process.env.RENDER_GIT_COMMIT || "").trim();
 const PROCESS_STARTED_AT = Date.now();
@@ -1610,7 +1611,7 @@ function roomCode() {
   let code = "";
   do {
     code = Array.from({ length: 5 }, () => chars[Math.floor(Math.random() * chars.length)]).join("");
-  } while (rooms.has(code));
+  } while (rooms.has(code) || bombMode.hasRoom(code));
   return code;
 }
 

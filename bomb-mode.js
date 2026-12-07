@@ -35,6 +35,23 @@ const BOMB_LETTERS = "ABCDEFGHIJLMNOPRSTV".split("");
 const BOT_NAMES = ["Rex", "Luna", "Minto", "Kira", "Zeyko", "Nayo", "Panda", "Orion"];
 const BOT_AVATAR = "/avatar-bot.webp";
 
+// Partie publique (bouton Bombe de l'accueil) : recherche de joueurs pendant
+// quelques secondes ; les places restantes sont complétées par des bots qui
+// ressemblent à des joueurs, comme pour la partie rapide Classique.
+const QUICK_SEARCH_MIN_MS = 5_000;
+const QUICK_SEARCH_MAX_MS = 8_000;
+const QUICK_TARGET_MIN = 4;
+const QUICK_TARGET_MAX = 6;
+const QUICK_BOT_NAMES = [
+  "Léa", "Lucas", "Emma", "Hugo", "Inès", "Noah", "Lina", "Tom", "Jade", "Louis",
+  "Mila", "Adam", "Zoé", "Nolan", "Lou", "Ethan", "Nina", "Sacha", "Aya", "Maël",
+  "Chloé", "Enzo", "Léna", "Gabriel", "Maya", "Nathan", "Eva", "Théo"
+];
+const QUICK_BOT_AVATARS = [
+  "/a1.webp", "/a2.webp", "/a3.webp", "/a4.webp", "/a5.webp",
+  "/avatar-renard.webp", "/avatar-minto.webp", "/avatar-chevalier.webp", "/avatar-spectre.webp"
+];
+
 // Catégories avec un lexique local : la validation est instantanée et les
 // bots savent y répondre. Une catégorie n'est tirée que si le lexique contient
 // au moins MIN_WORDS_FOR_LETTER réponses pour la lettre.
@@ -93,6 +110,7 @@ function firstLetter(answer) {
 
 function createBombMode(io, {
   validateAnswer,
+  isCodeTaken = () => false,
   looksLikeRealWord = () => true,
   now = () => Date.now(),
   setTimer = setTimeout,
@@ -104,7 +122,7 @@ function createBombMode(io, {
     for (let attempt = 0; attempt < 50; attempt += 1) {
       let code = "";
       for (let i = 0; i < 5; i += 1) code += CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)];
-      if (!rooms.has(code)) return code;
+      if (!rooms.has(code) && !isCodeTaken(code)) return code;
     }
     throw new Error("Impossible de créer un code de salon.");
   }
@@ -120,6 +138,8 @@ function createBombMode(io, {
   function publicState(room) {
     return {
       code: room.code,
+      mode: room.mode,
+      quickStartsAt: room.quickStartsAt || 0,
       phase: room.phase,
       hostId: room.hostId,
       maxPlayers: MAX_PLAYERS,
@@ -131,7 +151,7 @@ function createBombMode(io, {
         lives: player.lives,
         eliminated: player.eliminated,
         connected: player.isBot || player.connected,
-        isBot: player.isBot
+        isBot: room.mode === "quick" ? false : player.isBot
       })),
       holderId: room.holderId,
       letter: room.letter,
@@ -152,7 +172,7 @@ function createBombMode(io, {
   }
 
   function clearTimers(room) {
-    for (const key of ["fuseTimer", "nextTimer", "botTimer"]) {
+    for (const key of ["fuseTimer", "nextTimer", "botTimer", "fillTimer"]) {
       if (room[key]) clearTimer(room[key]);
       room[key] = null;
     }
@@ -413,10 +433,124 @@ function createBombMode(io, {
     });
   }
 
+  function newRoom(mode) {
+    const room = {
+      code: newCode(),
+      mode,
+      quickStartsAt: 0,
+      phase: "lobby",
+      hostId: "",
+      players: [],
+      holderId: null,
+      letter: "",
+      category: "",
+      bombId: 0,
+      passes: 0,
+      checking: false,
+      used: new Set(),
+      lastEvent: null,
+      winnerId: null,
+      fuseTimer: null,
+      nextTimer: null,
+      botTimer: null,
+      fillTimer: null,
+      touchedAt: now()
+    };
+    rooms.set(room.code, room);
+    return room;
+  }
+
+  function addBot(room, quick = false) {
+    const used = new Set(room.players.map(item => item.name));
+    const pool = quick ? QUICK_BOT_NAMES : BOT_NAMES;
+    const free = pool.filter(item => !used.has(item));
+    const name = free.length ? pick(free) : `Joueur ${room.players.length + 1}`;
+    const bot = {
+      id: crypto.randomBytes(8).toString("hex"),
+      socketId: "",
+      name,
+      avatar: quick ? pick(QUICK_BOT_AVATARS) : BOT_AVATAR,
+      lives: START_LIVES,
+      eliminated: false,
+      connected: true,
+      isBot: true
+    };
+    room.players.push(bot);
+    return bot;
+  }
+
+  function startGame(room) {
+    if (room.phase !== "lobby" || room.players.length < MIN_PLAYERS) return false;
+    clearTimers(room);
+    room.phase = "playing";
+    room.quickStartsAt = 0;
+    room.winnerId = null;
+    for (const item of room.players) {
+      item.lives = START_LIVES;
+      item.eliminated = false;
+    }
+    room.lastEvent = { type: "start", at: now() };
+    emit(room);
+    const first = pick(room.players);
+    room.nextTimer = setTimer(() => startBomb(room, first), FIRST_BOMB_DELAY_MS);
+    return true;
+  }
+
+  /** Complète la partie publique avec des bots, puis la lance à l'heure prévue. */
+  function scheduleQuickFill(room) {
+    if (room.fillTimer) clearTimer(room.fillTimer);
+    room.fillTimer = null;
+    if (room.mode !== "quick" || room.phase !== "lobby") return;
+
+    const remaining = room.quickStartsAt - now();
+    if (remaining <= 0) {
+      while (room.players.length < Math.max(MIN_PLAYERS, room.quickTarget)) addBot(room, true);
+      startGame(room);
+      return;
+    }
+
+    const missing = room.quickTarget - room.players.length;
+    // Les bots arrivent un par un pendant la recherche, pas tous d'un coup.
+    const step = missing > 0 ? Math.max(700, Math.floor(remaining / (missing + 1))) : remaining;
+    room.fillTimer = setTimer(() => {
+      room.fillTimer = null;
+      if (room.mode !== "quick" || room.phase !== "lobby") return;
+      if (room.players.length < room.quickTarget && room.quickStartsAt - now() > 600) {
+        addBot(room, true);
+        emit(room);
+      }
+      scheduleQuickFill(room);
+    }, Math.min(step, remaining));
+  }
+
+  function openQuickRoom() {
+    for (const room of rooms.values()) {
+      if (
+        room.mode === "quick" &&
+        room.phase === "lobby" &&
+        room.quickStartsAt - now() > 1_500 &&
+        room.players.length < MAX_PLAYERS
+      ) {
+        return room;
+      }
+    }
+    return null;
+  }
+
   function identity(payload) {
     const name = cleanName(payload?.name);
     if (!name) return { error: "Choisis d’abord un pseudo." };
     return { name, avatar: cleanAvatar(payload?.avatar), walletToken: payload?.walletToken };
+  }
+
+  /** Un joueur ne peut être que dans une partie Bombe à la fois. */
+  function leaveCurrent(socket, exceptCode = "") {
+    const room = rooms.get(socket.data.bombRoom);
+    if (!room || room.code === exceptCode) return;
+    const player = room.players.find(item => item.id === socket.data.bombPlayerId && item.socketId === socket.id);
+    socket.leave(channel(room));
+    delete socket.data.bombRoom;
+    if (player) removePlayer(room, player);
   }
 
   // Nettoyage des salons abandonnés.
@@ -432,37 +566,43 @@ function createBombMode(io, {
     socket.on("bomb:create", (payload = {}, cb = () => {}) => {
       const who = identity(payload);
       if (who.error) return cb({ ok: false, error: who.error });
-      const room = {
-        code: newCode(),
-        phase: "lobby",
-        hostId: "",
-        players: [],
-        holderId: null,
-        letter: "",
-        category: "",
-        bombId: 0,
-        passes: 0,
-        checking: false,
-        used: new Set(),
-        lastEvent: null,
-        winnerId: null,
-        fuseTimer: null,
-        nextTimer: null,
-        botTimer: null,
-        touchedAt: now()
-      };
-      rooms.set(room.code, room);
+      leaveCurrent(socket);
+      const room = newRoom("private");
       const player = addPlayer(room, socket, who);
       room.hostId = player.id;
       cb({ ok: true, code: room.code, playerId: player.id, state: publicState(room) });
       emit(room);
     });
 
+    socket.on("bomb:quick", (payload = {}, cb = () => {}) => {
+      const who = identity(payload);
+      if (who.error) return cb({ ok: false, error: who.error });
+      leaveCurrent(socket);
+      let room = openQuickRoom();
+      if (room) {
+        // Un vrai joueur prend la place d'un bot si la salle est pleine.
+        if (room.players.length >= MAX_PLAYERS) {
+          const bot = room.players.find(item => item.isBot);
+          if (bot) room.players = room.players.filter(item => item !== bot);
+        }
+      } else {
+        room = newRoom("quick");
+        room.quickTarget = QUICK_TARGET_MIN + crypto.randomInt(QUICK_TARGET_MAX - QUICK_TARGET_MIN + 1);
+        room.quickStartsAt = now() + QUICK_SEARCH_MIN_MS + crypto.randomInt(QUICK_SEARCH_MAX_MS - QUICK_SEARCH_MIN_MS + 1);
+      }
+      const player = addPlayer(room, socket, who);
+      if (!room.hostId) room.hostId = player.id;
+      cb({ ok: true, code: room.code, playerId: player.id, state: publicState(room) });
+      emit(room);
+      scheduleQuickFill(room);
+    });
+
     socket.on("bomb:join", (payload = {}, cb = () => {}) => {
       const who = identity(payload);
       if (who.error) return cb({ ok: false, error: who.error });
       const room = rooms.get(cleanCode(payload.code));
-      if (!room) return cb({ ok: false, error: "Salon Bombe introuvable." });
+      if (!room || room.mode !== "private") return cb({ ok: false, error: "Salon Bombe introuvable." });
+      leaveCurrent(socket, room.code);
       if (room.phase !== "lobby") return cb({ ok: false, error: "La partie a déjà commencé." });
       if (room.players.length >= MAX_PLAYERS) return cb({ ok: false, error: "Le salon est complet (8 joueurs)." });
       const player = addPlayer(room, socket, who);
@@ -488,28 +628,18 @@ function createBombMode(io, {
     socket.on("bomb:addBot", (payload = {}, cb = () => {}) => {
       const { room, player } = member(socket, payload);
       if (!room) return cb({ ok: false, error: "Salon introuvable." });
+      if (room.mode !== "private") return cb({ ok: false, error: "Action impossible en partie publique." });
       if (room.hostId !== player.id) return cb({ ok: false, error: "Seul l’hôte peut ajouter un bot." });
       if (room.phase !== "lobby") return cb({ ok: false, error: "La partie a déjà commencé." });
       if (room.players.length >= MAX_PLAYERS) return cb({ ok: false, error: "Le salon est complet." });
-      const used = new Set(room.players.map(item => item.name));
-      const name = BOT_NAMES.find(item => !used.has(item)) || `Bot ${room.players.length + 1}`;
-      room.players.push({
-        id: crypto.randomBytes(8).toString("hex"),
-        socketId: "",
-        name,
-        avatar: BOT_AVATAR,
-        lives: START_LIVES,
-        eliminated: false,
-        connected: true,
-        isBot: true
-      });
+      addBot(room, false);
       cb({ ok: true });
       emit(room);
     });
 
     socket.on("bomb:kick", (payload = {}, cb = () => {}) => {
       const { room, player } = member(socket, payload);
-      if (!room || room.hostId !== player.id || room.phase !== "lobby") return cb({ ok: false, error: "Action impossible." });
+      if (!room || room.mode !== "private" || room.hostId !== player.id || room.phase !== "lobby") return cb({ ok: false, error: "Action impossible." });
       const target = room.players.find(item => item.id === String(payload.targetId || ""));
       if (!target || target.id === player.id) return cb({ ok: false, error: "Joueur introuvable." });
       room.players = room.players.filter(item => item.id !== target.id);
@@ -525,19 +655,11 @@ function createBombMode(io, {
     socket.on("bomb:start", (payload = {}, cb = () => {}) => {
       const { room, player } = member(socket, payload);
       if (!room) return cb({ ok: false, error: "Salon introuvable." });
+      if (room.mode !== "private") return cb({ ok: false, error: "La partie publique démarre toute seule." });
       if (room.hostId !== player.id) return cb({ ok: false, error: "Seul l’hôte peut lancer la partie." });
       if (room.phase !== "lobby") return cb({ ok: false, error: "La partie a déjà commencé." });
       if (room.players.length < MIN_PLAYERS) return cb({ ok: false, error: "Il faut au moins 2 joueurs." });
-      room.phase = "playing";
-      room.winnerId = null;
-      for (const item of room.players) {
-        item.lives = START_LIVES;
-        item.eliminated = false;
-      }
-      room.lastEvent = { type: "start", at: now() };
-      emit(room);
-      const first = pick(room.players);
-      room.nextTimer = setTimer(() => startBomb(room, first), FIRST_BOMB_DELAY_MS);
+      startGame(room);
       cb({ ok: true });
     });
 
@@ -559,7 +681,7 @@ function createBombMode(io, {
 
     socket.on("bomb:restart", (payload = {}, cb = () => {}) => {
       const { room, player } = member(socket, payload);
-      if (!room || room.hostId !== player.id || room.phase !== "finished") return cb({ ok: false, error: "Action impossible." });
+      if (!room || room.mode !== "private" || room.hostId !== player.id || room.phase !== "finished") return cb({ ok: false, error: "Action impossible." });
       resetForRestart(room);
       cb({ ok: true });
       emit(room);
@@ -592,6 +714,7 @@ function createBombMode(io, {
   return {
     rooms,
     publicState,
+    hasRoom: code => rooms.has(String(code || "")),
     // Exposés pour les tests.
     _submit: submit,
     _explode: explode,

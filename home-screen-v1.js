@@ -330,10 +330,7 @@
       });
     });
 
-    document.getElementById("homePlaqueCreate")?.addEventListener("click", () => {
-      const profile = ensureProfile();
-      if (!profile) return;
-
+    const createClassicRoom = profile => {
       runAfterOldRoomCleanup(() => {
         socket.emit("room:create", {
           name: profile.name.trim(),
@@ -358,6 +355,15 @@
           render();
         });
       });
+    };
+
+    // « Créer un salon » : choix du mode (Classique ou Bombe), puis salon privé.
+    document.getElementById("homePlaqueCreate")?.addEventListener("click", () => {
+      const profile = ensureProfile();
+      if (!profile) return;
+
+      if (!window.PtitBacBomb?.chooseMode) return createClassicRoom(profile);
+      window.PtitBacBomb.chooseMode({ onClassic: () => createClassicRoom(profile) });
     });
 
     const codeInput = document.getElementById("homePlaqueCode");
@@ -388,7 +394,8 @@
         return toast("Entre le code à 5 caractères du salon.");
       }
 
-      runAfterOldRoomCleanup(() => {
+      // Le même champ sert aux salons Classique et Bombe.
+      const joinClassic = () => runAfterOldRoomCleanup(() => {
         socket.emit("room:join", {
           code,
           name: profile.name.trim(),
@@ -409,6 +416,9 @@
           render();
         });
       });
+
+      if (window.PtitBacBomb?.tryJoin) window.PtitBacBomb.tryJoin(code, joinClassic);
+      else joinClassic();
     });
 
     document.getElementById("homePlaqueShop")?.addEventListener("click", renderShop);

@@ -184,3 +184,50 @@ test("un joueur qui quitte en cours de partie est éliminé et l'autre gagne", a
   assert.equal(s.phase, "finished");
   assert.equal(s.winnerId, created.playerId);
 });
+
+test("le bouton Bombe lance une recherche publique complétée par des bots", async () => {
+  const h = harness();
+  const alice = h.connect();
+  const res = await alice.call("bomb:quick", { name: "Alice", avatar: "/a1.webp" });
+  assert.equal(res.ok, true);
+  assert.equal(res.state.mode, "quick");
+  assert.ok(res.state.quickStartsAt > 0);
+
+  // Un deuxième vrai joueur rejoint la même recherche.
+  const bob = h.connect();
+  const second = await bob.call("bomb:quick", { name: "Bob" });
+  assert.equal(second.code, res.code);
+
+  // Pas de bouton « Lancer » ni de bots manuels en public.
+  assert.equal((await alice.call("bomb:start", { code: res.code, playerId: res.playerId })).ok, false);
+  assert.equal((await alice.call("bomb:addBot", { code: res.code, playerId: res.playerId })).ok, false);
+
+  await h.advance(9_000);
+  const s = h.state();
+  assert.equal(s.phase, "playing");
+  assert.ok(s.players.length >= 4 && s.players.length <= 6, `${s.players.length} joueurs`);
+  assert.ok(s.players.every(p => p.isBot === false), "les bots ne sont pas signalés en public");
+  assert.equal(new Set(s.players.map(p => p.name)).size, s.players.length, "noms uniques");
+
+  // Une partie publique en cours n'accepte pas de nouveaux joueurs : nouvelle recherche.
+  const carol = h.connect();
+  const third = await carol.call("bomb:quick", { name: "Carol" });
+  assert.notEqual(third.code, res.code);
+});
+
+test("un code de salon privé Bombe ne donne pas accès à une partie publique", async () => {
+  const h = harness();
+  const alice = h.connect();
+  const res = await alice.call("bomb:quick", { name: "Alice" });
+  const bob = h.connect();
+  assert.equal((await bob.call("bomb:join", { code: res.code, name: "Bob" })).ok, false);
+});
+
+test("créer un salon quitte la recherche publique en cours", async () => {
+  const h = harness();
+  const alice = h.connect();
+  const quick = await alice.call("bomb:quick", { name: "Alice" });
+  const priv = await alice.call("bomb:create", { name: "Alice" });
+  assert.notEqual(priv.code, quick.code);
+  assert.equal(h.mode.hasRoom(quick.code), false, "la recherche vide est supprimée");
+});

@@ -22,6 +22,7 @@
   let lastEventAt = 0;
   let typingTimer = null;
   let sending = false;
+  let countdownTimer = null;
 
   /* ------------------------------------------------------------------ */
   /* Session                                                             */
@@ -106,6 +107,7 @@
   }
 
   function unmount() {
+    clearInterval(countdownTimer);
     root?.remove();
     root = null;
     document.documentElement.classList.remove("ptb-bomb-open");
@@ -141,39 +143,54 @@
       </header>`;
   }
 
-  function renderEntry() {
+  function renderQuickLobby() {
+    const offset = Number(state.serverNow || Date.now()) - Date.now();
+    const seconds = () => Math.max(0, Math.ceil((Number(state.quickStartsAt || 0) - (Date.now() + offset)) / 1000));
+    const slots = Array.from({ length: 6 }, (_, index) => state.players[index]);
+
     mount().innerHTML = `
-      <main class="pbb-screen pbb-entry">
+      <main class="pbb-screen pbb-lobby pbb-quick">
         ${header()}
-        <section class="pbb-entry-hero">
-          <img class="pbb-entry-bomb" src="/bombe-bomb.png" alt="">
-          <h1>Mode Bombe</h1>
-          <p>Réponds vite pour passer la bombe&nbsp;!</p>
-        </section>
-        <ol class="pbb-rules">
-          <li><b>1</b><span>Une lettre et une catégorie s’affichent pour le joueur qui tient la bombe.</span></li>
-          <li><b>2</b><span>Une bonne réponse passe la bombe au joueur suivant.</span></li>
-          <li><b>3</b><span>La mèche est secrète : quand elle explose, tu perds une vie ❤️.</span></li>
-          <li><b>4</b><span>Le dernier joueur en vie gagne.</span></li>
-        </ol>
-        <section class="pbb-entry-actions">
-          <button class="pbb-primary" id="pbbCreate" type="button">Créer une partie Bombe</button>
-          <div class="pbb-join">
-            <input id="pbbCode" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Code du salon…" aria-label="Code du salon Bombe">
-            <button id="pbbJoin" type="button">Rejoindre</button>
+        <section class="pbb-search">
+          <div class="pbb-search-bomb">
+            <img src="/bombe-bomb.png" alt="">
+            <span class="pbb-search-ring" aria-hidden="true"></span>
           </div>
+          <h1>Recherche de joueurs…</h1>
+          <p id="pbbQuickTimer">La partie commence dans <b>${seconds()}</b> s</p>
+        </section>
+        <ul class="pbb-lobby-list pbb-quick-list">
+          ${slots.map(player => player ? `
+            <li class="pbb-lobby-player is-in">
+              <span class="pbb-lobby-avatar">${avatar(player)}</span>
+              <strong>${esc(player.name)}${player.id === me.playerId ? " <small>Toi</small>" : ""}</strong>
+            </li>` : `
+            <li class="pbb-lobby-player is-empty is-searching">
+              <span class="pbb-lobby-avatar"><span class="pbb-spinner"></span></span>
+              <strong>Recherche…</strong>
+            </li>`).join("")}
+        </ul>
+        <ol class="pbb-rules pbb-rules-compact">
+          <li><b>💣</b><span>Réponds avec la lettre et la catégorie pour passer la bombe.</span></li>
+          <li><b>❤️</b><span>3 vies : la mèche est secrète, ne garde pas la bombe trop longtemps !</span></li>
+        </ol>
+        <section class="pbb-lobby-actions">
+          <button class="pbb-secondary" id="pbbCancel" type="button">Annuler la recherche</button>
         </section>
       </main>`;
 
-    root.querySelector("#pbbBack").onclick = close;
-    root.querySelector("#pbbCreate").onclick = create;
-    const code = root.querySelector("#pbbCode");
-    code.oninput = () => { code.value = code.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 5); };
-    code.onkeydown = event => { if (event.key === "Enter") join(code.value); };
-    root.querySelector("#pbbJoin").onclick = () => join(code.value);
+    root.querySelector("#pbbBack").onclick = leave;
+    root.querySelector("#pbbCancel").onclick = leave;
+    clearInterval(countdownTimer);
+    countdownTimer = setInterval(() => {
+      const label = root?.querySelector("#pbbQuickTimer b");
+      if (!label || state?.phase !== "lobby") return clearInterval(countdownTimer);
+      label.textContent = String(seconds());
+    }, 250);
   }
 
   function renderLobby() {
+    if (state.mode === "quick") return renderQuickLobby();
     const isHost = state.hostId === me.playerId;
     const players = state.players.map(player => `
       <li class="pbb-lobby-player ${player.id === state.hostId ? "is-host" : ""}">
@@ -361,9 +378,11 @@
             </li>`).join("")}
         </ol>
         <section class="pbb-lobby-actions">
-          ${isHost
-            ? '<button class="pbb-primary" id="pbbRestart" type="button">Rejouer</button>'
-            : '<div class="pbb-wait">L’hôte peut relancer une partie.</div>'}
+          ${state.mode === "quick"
+            ? '<button class="pbb-primary" id="pbbAgain" type="button">Rejouer</button>'
+            : isHost
+              ? '<button class="pbb-primary" id="pbbRestart" type="button">Rejouer</button>'
+              : '<div class="pbb-wait">L’hôte peut relancer une partie.</div>'}
           <button class="pbb-secondary" id="pbbQuit" type="button">Retour à l’accueil</button>
         </section>
       </main>`;
@@ -371,11 +390,13 @@
     root.querySelector("#pbbBack").onclick = leave;
     root.querySelector("#pbbQuit").onclick = leave;
     root.querySelector("#pbbRestart")?.addEventListener("click", () => emit("bomb:restart"));
+    root.querySelector("#pbbAgain")?.addEventListener("click", quick);
   }
 
   function render() {
-    if (!state) return renderEntry();
+    if (!state) return unmount();
     if (state.phase === "lobby") return renderLobby();
+    clearInterval(countdownTimer);
     if (state.phase === "playing") return renderGame();
     return renderFinished();
   }
@@ -409,12 +430,58 @@
     socket.emit("bomb:create", { name: p.name, avatar: p.avatar, walletToken: walletToken() }, enter);
   }
 
-  function join(rawCode) {
+  function quick() {
+    const p = requireProfile();
+    if (!p) return;
+    clearSession();
+    socket.emit("bomb:quick", { name: p.name, avatar: p.avatar, walletToken: walletToken() }, enter);
+  }
+
+  /**
+   * Essaie de rejoindre un salon Bombe privé avec ce code.
+   * onMissing() est appelé si ce n'est pas un code Bombe (salon Classique).
+   */
+  function tryJoin(rawCode, onMissing = () => say("Salon introuvable.")) {
     const p = requireProfile();
     if (!p) return;
     const code = String(rawCode || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
     if (code.length !== 5) return say("Entre le code à 5 caractères.");
-    socket.emit("bomb:join", { code, name: p.name, avatar: p.avatar, walletToken: walletToken() }, enter);
+    socket.emit("bomb:join", { code, name: p.name, avatar: p.avatar, walletToken: walletToken() }, res => {
+      if (!res?.ok && /introuvable/i.test(String(res?.error || ""))) return onMissing();
+      enter(res);
+    });
+  }
+
+  /** Choix du mode avant de créer un salon depuis l'accueil. */
+  function chooseMode({ onClassic }) {
+    document.getElementById("pbbModePicker")?.remove();
+    const picker = document.createElement("div");
+    picker.id = "pbbModePicker";
+    picker.className = "pbb-picker";
+    picker.innerHTML = `
+      <section class="pbb-picker-sheet" role="dialog" aria-modal="true" aria-labelledby="pbbPickerTitle">
+        <h2 id="pbbPickerTitle">Quel mode pour ton salon ?</h2>
+        <button class="pbb-picker-choice is-classic" data-mode="classic" type="button">
+          <span class="pbb-picker-art">ABC</span>
+          <strong>Classique</strong>
+          <small>Toutes les catégories, manche par manche</small>
+        </button>
+        <button class="pbb-picker-choice is-bomb" data-mode="bomb" type="button">
+          <span class="pbb-picker-art"><img src="/bombe-bomb.png" alt=""></span>
+          <strong>Bombe</strong>
+          <small>Réponds vite pour passer la bombe</small>
+        </button>
+        <button class="pbb-picker-cancel" data-mode="" type="button">Annuler</button>
+      </section>`;
+    document.body.appendChild(picker);
+    const closePicker = () => picker.remove();
+    picker.addEventListener("click", event => {
+      const button = event.target.closest("[data-mode]");
+      if (!button && event.target !== picker) return;
+      closePicker();
+      if (button?.dataset.mode === "classic") onClassic?.();
+      if (button?.dataset.mode === "bomb") create();
+    });
   }
 
   function leave() {
@@ -427,6 +494,7 @@
     if (me.code) return leave();
     unmount();
   }
+
 
   function onState(next) {
     if (!next || next.code !== me.code) return;
@@ -497,10 +565,15 @@
   }
 
   window.PtitBacBomb = {
+    /** Bouton Bombe de l'accueil : recherche d'une partie publique. */
     open() {
       if (me.code && state) return render();
-      renderEntry();
+      quick();
     },
+    quick,
+    create,
+    tryJoin,
+    chooseMode,
     close
   };
 
