@@ -469,8 +469,20 @@
       </svg>`;
   }
 
-  function bombIcon() {
-    return `<svg class="hm-bomb-icon" viewBox="0 0 100 100" aria-hidden="true"><defs><radialGradient id="hmBombBody" cx="32%" cy="26%"><stop stop-color="#a08cd6"/><stop offset=".42" stop-color="#4a3a7e"/><stop offset="1" stop-color="#160f2e"/></radialGradient><radialGradient id="hmBombSpark"><stop stop-color="#fffbe0"/><stop offset=".45" stop-color="#ffd84a"/><stop offset="1" stop-color="#ff7a1a" stop-opacity="0"/></radialGradient></defs><path d="M60 27Q63 12 76 12" fill="none" stroke="#e9c98f" stroke-width="4.5" stroke-linecap="round"/><circle cx="79" cy="11" r="11" fill="url(#hmBombSpark)"/><path d="m79 1 2.3 7 7-2.3-5 5.5 5 5.4-7-2.2L79 21l-2.3-6.6-7 2.2 5-5.4-5-5.5 7 2.3z" fill="#fff3a6"/><path d="m50 23 15 6-4 12-15-6z" fill="#3a2c5f" stroke="#a88ad8" stroke-width="2"/><circle cx="45" cy="61" r="33" fill="url(#hmBombBody)" stroke="#9d86d4" stroke-width="2"/><ellipse cx="32" cy="45" rx="9" ry="5" fill="#efe6ff" opacity=".55" transform="rotate(-35 32 45)"/><path d="M32 64a13 13 0 1 1 26 0q0 8-7 10v6H39v-6q-7-2-7-10" fill="#e9e1fb"/><circle cx="40" cy="63" r="4.2" fill="#271a45"/><circle cx="51" cy="63" r="4.2" fill="#271a45"/><path d="m45.5 69-3 4h6z" fill="#271a45"/></svg>`;
+  // Exactement la bombe du gameplay (bombe.js) : même image, même lueur
+  // pulsée et même mèche animée (styles de bombe.css).
+  function gameplayBombMarkup() {
+    return `
+      <span class="hm-bomb-art pbb-bomb-wrap is-lit">
+        <img class="pbb-bomb" src="/bombe-bomb.png" alt="" draggable="false">
+        <span class="pbb-fuse" aria-hidden="true">
+          <i class="pbb-flame-outer"></i>
+          <i class="pbb-flame"></i>
+          <i class="pbb-flame-core"></i>
+          ${Array.from({ length: 10 }, (_, i) => `<i class="pbb-spark" style="--a:${i * 36 - 70}deg;--r:${14 + (i * 7) % 12}px;--t:${(0.55 + (i * 0.13) % 0.5).toFixed(2)}s;--w:${(-(i * 0.17) % 0.9).toFixed(2)}s"></i>`).join("")}
+          <i class="pbb-ember e1"></i><i class="pbb-ember e2"></i><i class="pbb-ember e3"></i>
+        </span>
+      </span>`;
   }
 
   function bookMarkup() {
@@ -501,39 +513,54 @@
       </svg>`;
   }
 
-  const TROPHY_MILESTONES = [
-    ["coin", 100],
-    ["gem", 250],
-    ["rewards", 500],
-    ["rewards", 750],
-    ["rewards", 1000]
-  ];
+  const NEXT_LEVEL_SLOTS = 4;
 
-  function trophyProgress(trophies) {
-    const value = Math.max(0, Number(trophies) || 0);
-    const last = TROPHY_MILESTONES.length - 1;
-    if (value <= TROPHY_MILESTONES[0][1]) return 0;
-    for (let i = 0; i < last; i += 1) {
-      const from = TROPHY_MILESTONES[i][1];
-      const to = TROPHY_MILESTONES[i + 1][1];
-      if (value < to) return (i + (value - from) / (to - from)) / last;
+  function levelReward(level) {
+    try {
+      return window.PtitBacProgression?.rewardForLevel?.(level) || null;
+    } catch {
+      return null;
     }
-    return 1;
   }
 
-  function trophyRoadMarkup(trophies) {
-    const value = Math.max(0, Number(trophies) || 0);
-    return `
-      <span class="hm-trophy-track" aria-hidden="true">
-        <span class="hm-trophy-track-fill" style="width:${(trophyProgress(value) * 100).toFixed(2)}%"></span>
-      </span>
-      ${TROPHY_MILESTONES.map(([icon, threshold]) => `
-        <span class="hm-milestone ${value >= threshold ? "is-active" : ""}" data-threshold="${threshold}">
-          <span class="hm-milestone-icon"><img src="/${icon}.png" alt="" draggable="false"></span>
-          <i></i>
-          <small>${threshold}</small>
+  // Même source que le badge et la barre XP de l'en-tête : PtitBacProgression.state().
+  function levelsCardMarkup(progress) {
+    if (!progress) {
+      return `
+        <span class="hm-levels-row">
+          <i class="hm-levels-pill">Niv. —</i>
+          <span class="hm-levels-bar"><i style="width:0%"></i></span>
         </span>
-      `).join("")}`;
+        <small class="hm-levels-xp">Progression en cours de chargement…</small>`;
+    }
+
+    const level = progress.level;
+    const percent = progress.maxLevel ? 100 : progress.progressPercent;
+    const xpText = progress.maxLevel
+      ? "Niveau maximum atteint"
+      : `${progress.xpIntoLevel} / ${progress.xpForNext} XP`;
+
+    const next = [];
+    for (let n = level + 1; n <= Math.min(50, level + NEXT_LEVEL_SLOTS); n += 1) next.push(n);
+
+    return `
+      <span class="hm-levels-row">
+        <i class="hm-levels-pill">Niv. ${level}</i>
+        <span class="hm-levels-bar" role="progressbar" aria-label="Progression vers le niveau ${level + 1}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(percent)}"><i style="width:${percent}%"></i></span>
+        <small class="hm-levels-xp">${xpText}</small>
+      </span>
+      <span class="hm-levels-next">
+        ${next.map(n => {
+          const reward = levelReward(n);
+          return `
+            <span class="hm-level-slot ${n === level + 1 ? "is-next" : ""}" title="Niveau ${n}${reward ? ` : ${escapeHtml(reward.label)}` : ""}">
+              <span class="hm-level-slot-icon">${reward?.asset
+                ? `<img src="${escapeHtml(reward.asset)}" alt="" draggable="false">`
+                : `<img src="/rewards.png" alt="" draggable="false">`}</span>
+              <small>Niv. ${n}</small>
+            </span>`;
+        }).join("")}
+      </span>`;
   }
 
   function progressionState() {
@@ -556,15 +583,13 @@
     const fill = document.querySelector(".home-mobile .ptb-home-xp-fill");
     if (fill) fill.style.width = `${progress.progressPercent}%`;
 
-    const road = document.getElementById("homeTrophyRoad");
-    if (road) {
-      const trophies = Math.max(0, Number(progress.trophies) || 0);
-      road.closest(".hm-trophies")?.setAttribute("aria-label", `La voie des trophées : ${trophies} trophée(s)`);
-      const track = road.querySelector(".hm-trophy-track-fill");
-      if (track) track.style.width = `${(trophyProgress(trophies) * 100).toFixed(2)}%`;
-      road.querySelectorAll(".hm-milestone").forEach(node => {
-        node.classList.toggle("is-active", trophies >= Number(node.dataset.threshold));
-      });
+    const card = document.getElementById("homeLevelsProgress");
+    if (card) {
+      const key = [progress.level, progress.xpIntoLevel, progress.xpForNext, progress.maxLevel].join(":");
+      if (card.dataset.key !== key) {
+        card.dataset.key = key;
+        card.innerHTML = levelsCardMarkup(progress);
+      }
     }
   }
 
@@ -739,7 +764,7 @@
               <small id="homeQuickStatus" hidden></small>
             </button>
             <button id="homeBomb" class="hm-mode hm-bomb" type="button" aria-label="Mode Bombe">
-              <span class="hm-mode-icon">${bombIcon()}</span>
+              <span class="hm-mode-icon">${gameplayBombMarkup()}</span>
               <b>Bombe</b>
             </button>
             <button class="hm-mode hm-coming" type="button" disabled aria-label="Nouveau mode à venir">
@@ -760,14 +785,13 @@
         </section>
 
         <section class="hm-bottom" aria-label="Progression et inventaire">
-          <button class="hm-trophies" type="button" data-soon="La voie des trophées">
-            <b class="hm-trophies-title">
-              ${img("scoreboard-trophy")}
-              <span>La voie des trophées</span>
+          <button id="homeLevelsCard" class="hm-levels" type="button" aria-label="Progression des niveaux">
+            <b class="hm-levels-title">
+              ${img("level-badge-v1")}
+              <span>Progression des niveaux</span>
             </b>
-
-            <span class="hm-milestones" id="homeTrophyRoad">
-              ${trophyRoadMarkup(progress?.trophies)}
+            <span id="homeLevelsProgress" class="hm-levels-body">
+              ${levelsCardMarkup(progress)}
             </span>
           </button>
 
@@ -848,6 +872,14 @@
     document.getElementById("homeGemButton")?.addEventListener("click", event => {
       event.stopPropagation();
       openResourcePopup("gems", event.currentTarget);
+    });
+
+    document.getElementById("homeLevelsCard")?.addEventListener("click", event => {
+      if (window.PtitBacProgression?.openLevels) {
+        window.PtitBacProgression.openLevels(event.currentTarget);
+        return;
+      }
+      toast("Page des niveaux indisponible pour le moment.");
     });
 
     document.getElementById("homeBomb")?.addEventListener("click", () => {

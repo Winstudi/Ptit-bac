@@ -545,7 +545,7 @@ test("mode Bombe : décor continu entre les tours, fumée d'explosion, flèche p
   assert.match(css, /\.pbb-arrow \{[\s\S]*?top: 21\.5%;[\s\S]*?width: 15%;/);
 });
 
-test("accueil V4 : vies uniques, niveau dans le profil, trophées réels", () => {
+test("accueil V4 : vies uniques, niveau dans le profil, progression des niveaux", () => {
   const home = fs.readFileSync(path.join(root, "home-screen-v1.js"), "utf8");
   const css = fs.readFileSync(path.join(root, "home-mobile.css"), "utf8");
 
@@ -558,14 +558,21 @@ test("accueil V4 : vies uniques, niveau dans le profil, trophées réels", () =>
   assert.match(home, /class="hm-profile-copy">[\s\S]*?class="hm-level"[\s\S]*?class="ptb-home-xp-bar"/);
   assert.doesNotMatch(home, /homeLevelsOpen/);
 
-  // Voie des trophées pilotée par la vraie progression (paliers 100 → 1000).
-  assert.match(home, /progress\.trophies/);
-  assert.match(home, /\["coin", 100\][\s\S]*\["rewards", 1000\]/);
-  assert.doesNotMatch(home, /\["coin", "100", "is-active"\]/);
+  // La voie des trophées est remplacée par la progression des niveaux,
+  // alimentée par la même source que le badge / la barre XP de l'en-tête.
+  assert.doesNotMatch(home, /hm-trophies|La voie des trophées/);
+  assert.match(home, /Progression des niveaux/);
+  assert.match(home, /function levelsCardMarkup\(progress\)/);
+  assert.match(home, /levelsCardMarkup\(progress\)[\s\S]*PtitBacProgression\?\.state/);
+
+  // La carte Bombe réutilise la bombe du gameplay (image + mèche de bombe.css).
+  assert.match(home, /class="pbb-bomb" src="\/bombe-bomb\.png"/);
+  assert.match(home, /class="pbb-fuse"/);
+  assert.doesNotMatch(home, /hmBombBody|hm-bomb-icon/);
 
   // Actions réelles conservées.
   for (const id of ["homePlaqueQuick", "homeBomb", "homePlaqueCreate", "homePlaqueCode", "homePlaqueJoin",
-    "homeQuests", "homePlaqueShop", "homeInfo", "homeFriends", "homeInventory", "homeMenuButton"]) {
+    "homeQuests", "homePlaqueShop", "homeInfo", "homeFriends", "homeInventory", "homeMenuButton", "homeLevelsCard"]) {
     assert.match(home, new RegExp(`(id=|side\\()"${id}"`), id);
   }
   assert.match(home, /class="hm-mode hm-coming" type="button" disabled/);

@@ -693,8 +693,31 @@ body:has(.home-mobile) .economy-hud {
   filter:drop-shadow(0 calc(5 * var(--u)) calc(6 * var(--u)) rgba(0,0,0,.35));
 }
 
-.hm-mode-icon > svg.hm-bomb-icon {
-  height:calc(118 * var(--u) + .1 * var(--x));
+/* Bombe du gameplay (bombe-bomb.png + mèche de bombe.css), mise à
+   l'échelle de la carte sans déformation. */
+.hm-mode-icon > .hm-bomb-art {
+  position:relative;
+  left:auto;
+  top:auto;
+  transform:none;
+  z-index:auto;
+  display:block;
+  width:auto;
+  height:calc(122 * var(--u) + .1 * var(--x));
+  min-height:40px;
+  aspect-ratio:512 / 483;
+}
+
+.hm-bomb-art > .pbb-bomb {
+  width:100%;
+  height:100%;
+  object-fit:contain;
+}
+
+/* La mèche du jeu est dessinée pour une bombe d'environ 140 px :
+   on la réduit dans la même proportion que l'image. */
+.hm-bomb-art > .pbb-fuse {
+  scale:.42;
 }
 
 .hm-mode-icon > svg.hm-lock-icon {
@@ -889,7 +912,7 @@ body:has(.home-mobile) .economy-hud {
   padding:0 calc(8 * var(--u));
 }
 
-.hm-trophies,
+.hm-levels,
 .hm-inventory {
   height:calc(248 * var(--u) + .08 * var(--x));
   min-height:92px;
@@ -901,52 +924,116 @@ body:has(.home-mobile) .economy-hud {
     inset 0 0 calc(24 * var(--u)) rgba(130,70,255,.12);
 }
 
-.hm-trophies {
+/* Progression des niveaux : mêmes données que le badge / la barre XP
+   de l'en-tête (PtitBacProgression.state()). */
+.hm-levels {
   min-width:0;
-  padding:calc(22 * var(--u)) calc(34 * var(--u)) calc(18 * var(--u));
+  padding:calc(20 * var(--u)) calc(26 * var(--u)) calc(16 * var(--u));
   display:flex;
   flex-direction:column;
   justify-content:space-between;
+  gap:calc(8 * var(--u));
   text-align:left;
 }
 
-.hm-trophies-title {
+.hm-levels-title {
   display:flex;
   align-items:center;
-  gap:calc(18 * var(--u));
+  gap:calc(14 * var(--u));
   font-size:max(13px,calc(34 * var(--u)));
   line-height:1;
   font-weight:600;
+  white-space:nowrap;
 }
 
-.hm-trophies-title img {
-  width:calc(64 * var(--u));
-  min-width:24px;
+.hm-levels-title img {
+  width:calc(58 * var(--u));
+  min-width:22px;
   height:auto;
   object-fit:contain;
-  filter:drop-shadow(0 0 calc(8 * var(--u)) rgba(255,200,60,.55));
+  filter:drop-shadow(0 0 calc(8 * var(--u)) rgba(90,150,255,.55));
 }
 
-.hm-milestones {
-  position:relative;
+.hm-levels-body {
   display:grid;
-  grid-template-columns:repeat(5,1fr);
-  align-items:end;
+  gap:calc(12 * var(--u));
 }
 
-.hm-milestone {
-  display:flex;
-  flex-direction:column;
+.hm-levels-row {
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr) auto;
+  grid-template-areas:"pill bar xp";
   align-items:center;
+  column-gap:calc(12 * var(--u));
+}
+
+.hm-levels-pill {
+  grid-area:pill;
+  padding:calc(2 * var(--u)) calc(12 * var(--u));
+  border:max(1.5px,calc(3 * var(--u))) solid var(--hm-yellow);
+  border-radius:999px;
+  background:linear-gradient(180deg,#5a24b8,#3b1487);
+  box-shadow:0 0 calc(10 * var(--u)) rgba(255,205,60,.45);
+  font-style:normal;
+  font-size:max(10px,calc(23 * var(--u)));
+  line-height:1.1;
+  font-weight:600;
+  white-space:nowrap;
+}
+
+.hm-levels-bar {
+  grid-area:bar;
+  display:block;
+  height:calc(22 * var(--u));
+  min-height:8px;
+  padding:calc(3 * var(--u));
+  overflow:hidden;
+  border:max(1px,calc(2 * var(--u))) solid rgba(160,110,255,.8);
+  border-radius:999px;
+  background:#160a3e;
+  box-shadow:inset 0 1px 3px rgba(0,0,0,.45);
+}
+
+.hm-levels-bar > i {
+  display:block;
+  height:100%;
+  border-radius:inherit;
+  background:linear-gradient(90deg,#7a2cff,#a24bff 60%,#c86bff);
+  box-shadow:0 0 calc(8 * var(--u)) rgba(176,86,255,.7);
+  transition:width .45s cubic-bezier(.22,.8,.28,1);
+}
+
+.hm-levels-xp {
+  grid-area:xp;
+  font-family:"DM Sans",system-ui,sans-serif;
+  font-size:max(9px,calc(21 * var(--u)));
+  line-height:1;
+  font-weight:700;
+  color:#cfc4f2;
+  font-variant-numeric:tabular-nums;
+}
+
+.hm-levels-body > .hm-levels-xp { padding-top:calc(4 * var(--u)); }
+
+.hm-levels-next {
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
   gap:calc(10 * var(--u));
 }
 
-.hm-milestone-icon {
-  width:calc(74 * var(--u));
-  height:calc(74 * var(--u));
-  min-width:26px;
-  min-height:26px;
-  padding:calc(8 * var(--u));
+.hm-level-slot {
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:calc(5 * var(--u));
+}
+
+.hm-level-slot-icon {
+  width:calc(68 * var(--u) + .06 * var(--x));
+  height:calc(68 * var(--u) + .06 * var(--x));
+  min-width:24px;
+  min-height:24px;
+  padding:calc(7 * var(--u));
   border:max(1.5px,calc(3 * var(--u))) solid #7c4fe6;
   border-radius:calc(18 * var(--u));
   background:linear-gradient(180deg,#341778,#241058);
@@ -955,61 +1042,24 @@ body:has(.home-mobile) .economy-hud {
   place-items:center;
 }
 
-.hm-milestone-icon img {
+.hm-level-slot.is-next .hm-level-slot-icon {
+  border-color:var(--hm-yellow);
+  box-shadow:0 0 calc(12 * var(--u)) rgba(255,210,58,.6);
+}
+
+.hm-level-slot-icon img {
   width:100%;
   height:100%;
   object-fit:contain;
 }
 
-.hm-milestone.is-active .hm-milestone-icon {
-  border-color:#a173ff;
-  box-shadow:0 0 calc(12 * var(--u)) rgba(176,120,255,.75);
-}
-
-.hm-milestone i {
-  --dot:max(10px,calc(24 * var(--u)));
-  position:relative;
-  z-index:2;
-  width:var(--dot);
-  height:var(--dot);
-  border-radius:50%;
-  background:radial-gradient(circle,#776aa8 0 26%,#241452 30% 46%,transparent 50%);
-}
-
-.hm-milestone.is-active i {
-  background:#2a1a06;
-  border:max(2px,calc(5 * var(--u))) solid var(--hm-yellow);
-  box-shadow:0 0 calc(10 * var(--u)) rgba(255,210,58,.85);
-}
-
-.hm-milestone small {
+.hm-level-slot small {
   font-family:"DM Sans",system-ui,sans-serif;
-  font-size:max(9px,calc(22 * var(--u)));
+  font-size:max(9px,calc(20 * var(--u)));
   line-height:1;
   font-weight:700;
   color:#e9e3ff;
-}
-
-/* Rail : du premier au dernier palier, au niveau des points. */
-.hm-trophy-track {
-  position:absolute;
-  left:10%;
-  right:10%;
-  bottom:calc(max(9px,calc(22 * var(--u))) + calc(10 * var(--u)) + max(10px,calc(24 * var(--u))) / 2);
-  height:calc(10 * var(--u));
-  min-height:4px;
-  transform:translateY(50%);
-  border-radius:999px;
-  background:rgba(20,10,52,.9);
-}
-
-.hm-trophy-track-fill {
-  display:block;
-  height:100%;
-  border-radius:inherit;
-  background:linear-gradient(90deg,#ffc928,#ffdc5a);
-  box-shadow:0 0 calc(10 * var(--u)) rgba(255,205,50,.7);
-  transition:width .5s ease;
+  white-space:nowrap;
 }
 
 .hm-inventory {

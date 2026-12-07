@@ -1491,7 +1491,12 @@
   window.PtitBacProgression = {
     state: () => normalizeState(readCache()),
     refresh: () => requestState({ force:true }),
-    openLevels: trigger => openLevelsOverlay(trigger || document.activeElement || null)
+    openLevels: trigger => openLevelsOverlay(trigger || document.activeElement || null),
+    // Lecture seule : récompense déjà associée à un niveau (même table que la page Niveaux).
+    rewardForLevel: level => {
+      const reward = rewardForLevel(level);
+      return reward ? { type:reward.type, label:rewardLabel(reward, { short:true }), asset:reward.asset || "" } : null;
+    }
   };
 
   if (document.readyState === "loading") {
