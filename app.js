@@ -81,6 +81,26 @@ function syncLocalAnswersFromState(state, { overwrite = false } = {}) {
   }
 }
 
+// Réponses à renvoyer après une reconnexion pendant une manche.
+// Le serveur ne reçoit les réponses d'un joueur que de ce joueur : la copie
+// locale est donc toujours la plus récente. Les frappes faites pendant une
+// coupure sont envoyées avant que le serveur rattache le nouveau socket au
+// joueur, il les ignore ; on renvoie donc chaque réponse locale qui diffère.
+function pendingAnswerUpdates(state, localAnswers, playerId) {
+  if (!state || state.phase !== "round") return [];
+  const player = (state.players || []).find(p => p.id === playerId);
+  if (!player || player.submitted) return [];
+  const serverAnswers = state.myAnswers && typeof state.myAnswers === "object" ? state.myAnswers : {};
+  const updates = [];
+  for (const category of state.categories || []) {
+    const key = `${Number(state.roundIndex || 0)}:${category}`;
+    if (!Object.prototype.hasOwnProperty.call(localAnswers || {}, key)) continue;
+    const value = String(localAnswers[key] ?? "");
+    if (value !== String(serverAnswers[category] || "")) updates.push({ category, value });
+  }
+  return updates;
+}
+
 function toast(message) {
   toastEl.textContent = message;
   toastEl.classList.add("show");
@@ -137,8 +157,15 @@ function continueConnectedSession() {
       if (res?.ok) {
         setWalletState(session.walletToken, res.balance);
         syncServerClock(res.state);
-        syncLocalAnswersFromState(res.state, { overwrite:true });
+        // Les réponses déjà saisies sur cet appareil priment : on ne reprend
+        // celles du serveur que pour les catégories inconnues localement
+        // (rechargement de la page, nouvel appareil).
+        const resend = pendingAnswerUpdates(res.state, session.localAnswers, session.playerId);
+        syncLocalAnswersFromState(res.state, { overwrite:false });
         session.state = res.state;
+        for (const { category, value } of resend) {
+          socket.emit("answer:update", { code: session.code, playerId: session.playerId, category, value });
+        }
         render();
       } else {
         clearSession();
