@@ -51,7 +51,8 @@ const BUNDLES = Object.freeze([
       "private-lobby-v4.css",
       "public-search-v1.css",
       "category-pick-v3.css",
-      "letter-wheel-v2.css"
+      "letter-wheel-v2.css",
+      "round-intro-v2.css"
     ])
   }),
   Object.freeze({

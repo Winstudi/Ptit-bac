@@ -677,3 +677,28 @@ test("tirage de la lettre V2 : habillage seul, roue et relance payante conservé
   assert.match(css, /main\.pbw1-screen\.lw2/);
   assert.doesNotMatch(css, /pointer-events:\s*none[^}]*pbw1-(reroll|confirm)/);
 });
+
+test("préparation de manche V2 : habillage seul, données et compte à rebours conservés", () => {
+  const intro = read("round-intro-v1.js");
+  // Même compte à rebours et même passage à l'écran des réponses.
+  assert.match(intro, /const INTRO_MS = 5000;/);
+  assert.match(intro, /id="priCountdown"/);
+  assert.match(intro, /class="pri-countdown-ring/);
+  assert.match(intro, /--pri-progress/);
+  assert.match(intro, /id="priExit"/);
+  assert.match(intro, /gameExitModal\(state, me\(\), "pri-exit"\)/);
+  // Données dynamiques, aucune valeur figée.
+  assert.match(intro, /Manche \$\{roundNumber\}\/\$\{totalRounds\}/);
+  assert.match(intro, /\$\{escape\(letter\)\}/);
+  assert.match(intro, /\$\{categories\.length\}/);
+  assert.match(intro, /\$\{duration\}/);
+  assert.match(intro, /categories\.map\(\(category, index\)/);
+  // Nouveau rendu.
+  assert.match(intro, /class="pri-screen recap-screen rp2"/);
+  assert.match(intro, /<span>À vous de jouer<\/span>/);
+  assert.match(intro, /Prépare-toi !/);
+  assert.match(intro, /Les catégories de cette manche/);
+  assert.match(read("index.html"), /round-intro-v2\.css\?v=/);
+  assert.match(read("frontend-assets.cjs"), /"round-intro-v2\.css"/);
+  assert.match(read("public-files.json"), /"\/round-intro-v2\.css"/);
+});

@@ -2128,49 +2128,80 @@ function renderRoundIntro(state, entry) {
   const roundNumber = Math.max(1, Number(state.roundIndex || 0) + 1);
   const categories = Array.isArray(state.categories) ? state.categories : [];
   const duration = Math.max(0, Number(state.duration || 0));
-  const categoryCards = categories.map(category => `
-    <div class="recap-category">
-      <span class="recap-category-icon" aria-hidden="true">${categoryEmoji(category)}</span>
+  const totalRounds = Math.max(roundNumber, Number(state.rounds) || 1);
+  const categoryCards = categories.map((category, index) => `
+    <div class="rp2-card" style="--i:${index}">
+      <span class="rp2-card-icon" aria-hidden="true">${categoryEmoji(category)}</span>
       <strong>${escape(category)}</strong>
     </div>`).join("");
+  const laurel = side => `
+    <svg class="rp2-laurel is-${side}" viewBox="0 0 40 80" aria-hidden="true">
+      <path d="M30 76 C14 62 10 40 18 6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+      <ellipse cx="11" cy="64" rx="8" ry="4" transform="rotate(35 11 64)"/>
+      <ellipse cx="8" cy="50" rx="8" ry="4" transform="rotate(15 8 50)"/>
+      <ellipse cx="8" cy="36" rx="8" ry="4" transform="rotate(-5 8 36)"/>
+      <ellipse cx="11" cy="22" rx="7" ry="3.6" transform="rotate(-25 11 22)"/>
+      <ellipse cx="25" cy="58" rx="7" ry="3.4" transform="rotate(-50 25 58)"/>
+      <ellipse cx="22" cy="44" rx="7" ry="3.4" transform="rotate(-65 22 44)"/>
+      <ellipse cx="22" cy="30" rx="6" ry="3" transform="rotate(-80 22 30)"/>
+    </svg>`;
 
+  // Même écran, mêmes données et même compte à rebours : seul l'habillage change.
   setScreen(`
-    <main class="pri-screen recap-screen">
-      <header class="recap-top">
-        <button class="recap-exit" id="priExit" type="button" aria-label="Quitter la partie"><img src="/lobby-exit.png" alt=""></button>
-        <img class="recap-brand" src="/ptitbac.logo.png" alt="P’tit Bac" width="62" height="52">
-        <span class="recap-round">Manche ${roundNumber}/${Math.max(roundNumber, Number(state.rounds) || 1)}</span>
+    <main class="pri-screen recap-screen rp2">
+      <div class="lw2-decor rp2-decor" aria-hidden="true">
+        <span class="lw2-halo is-violet"></span><span class="lw2-halo is-magenta"></span>
+        <span class="lw2-tile is-a">A</span><span class="lw2-tile is-b">B</span><span class="lw2-tile is-c">C</span>
+        <i class="lw2-ray is-1"></i><i class="lw2-ray is-2"></i><i class="lw2-ray is-3"></i><i class="lw2-ray is-4"></i>
+        <span class="lw2-sparkles"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+      </div>
+
+      <header class="rp2-header">
+        <button class="rp2-exit" id="priExit" type="button" aria-label="Quitter la partie"><img src="/lobby-exit.png" alt=""></button>
+        <div class="rp2-brand">
+          <img src="/ptitbac.logo.png" alt="P’tit Bac" width="62" height="52">
+          <span class="lw2-mode">CLASSIQUE</span>
+        </div>
+        <span class="rp2-round">Manche ${roundNumber}/${totalRounds}</span>
       </header>
 
-      <nav class="recap-steps" aria-label="Étapes de la manche">
-        <span>Catégories</span><i>•</i><span>Lettre</span><i>•</i><strong aria-current="step">À vous de jouer</strong>
-      </nav>
+      <ol class="lw2-steps rp2-steps" aria-label="Étapes de la manche">
+        <li class="is-done"><b><i aria-hidden="true">✓</i></b><span>Catégories</span></li>
+        <li class="is-done"><b><i aria-hidden="true">✓</i></b><span>Lettre</span></li>
+        <li class="is-current" aria-current="step"><b><i aria-hidden="true"></i></b><span>À vous de jouer</span></li>
+      </ol>
 
-      <section class="recap-hero">
-        <div class="recap-flag" aria-hidden="true"><img src="/round-flag.png" alt=""></div>
-        <h1>Manche <span>${roundNumber}</span></h1>
-        <p>Prépare-toi !</p>
+      <section class="rp2-hero">
+        ${laurel("left")}
+        <div class="rp2-hero-main">
+          <h1><img class="rp2-flag" src="/round-flag.png" alt="">Manche <span>${roundNumber}</span></h1>
+          <p>Prépare-toi !</p>
+        </div>
+        ${laurel("right")}
       </section>
 
-      <section class="recap-countdown-card">
+      <section class="rp2-countdown">
         <p>La manche commence dans</p>
-        <div class="pri-countdown-ring"><strong id="priCountdown">5</strong></div>
+        <div class="rp2-ring-zone">
+          <i class="rp2-burst" aria-hidden="true"></i>
+          <div class="pri-countdown-ring rp2-ring"><strong id="priCountdown">5</strong></div>
+        </div>
       </section>
 
-      <section class="recap-stats" aria-label="Récapitulatif de la manche">
-        <article class="recap-letter-card">
+      <section class="rp2-stats" aria-label="Récapitulatif de la manche">
+        <article class="rp2-letter-card">
           <small>Lettre</small>
-          <div class="recap-letter">${escape(letter)}</div>
+          <div class="rp2-letter">${escape(letter)}</div>
         </article>
-        <div class="recap-facts">
-          <div><img src="/lobby-categories.png" alt=""><strong>${categories.length}</strong><span>catégories</span></div>
+        <div class="rp2-facts">
+          <div><img src="/lobby-categories.png" alt=""><strong>${categories.length}</strong><span>catégorie${categories.length > 1 ? "s" : ""}</span></div>
           <div><img src="/lobby-clock.png" alt=""><strong>${duration}</strong><span>secondes</span></div>
         </div>
       </section>
 
-      <section class="recap-categories-panel" aria-labelledby="recapCategoriesTitle">
-        <div class="recap-panel-title"><i></i><strong id="recapCategoriesTitle">Les catégories de cette manche</strong><i></i></div>
-        <div class="recap-categories-grid">${categoryCards}</div>
+      <section class="rp2-categories" aria-labelledby="recapCategoriesTitle">
+        <h2 class="rp2-section-title" id="recapCategoriesTitle">Les catégories de cette manche</h2>
+        <div class="rp2-grid${categories.length > 6 ? " is-dense" : ""}">${categoryCards}</div>
       </section>
     </main>`);
 
