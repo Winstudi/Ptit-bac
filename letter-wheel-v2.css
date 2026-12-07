@@ -641,9 +641,42 @@ html body main.pbw1-screen.lw2 .pbw1-wait {
 
 /* ---------- Petits écrans ---------- */
 
-@media (max-width:350px) {
-  html body main.pbw1-screen.lw2 .pbw1-actions:has(#pbw1Reroll) {
-    grid-template-columns:1fr !important;
+/* Deux boutons distincts côte à côte : l'ancienne largeur minimale
+   (184 px) de « Relancer » le faisait déborder sur « Valider ». */
+html body main.pbw1-screen.lw2 .pbw1-actions:has(#pbw1Reroll) {
+  column-gap:max(10px,calc(24 * var(--u))) !important;
+}
+
+html body main.pbw1-screen.lw2 .pbw1-actions:has(#pbw1Reroll) :is(.pbw1-reroll,.pbw1-confirm) {
+  min-width:0 !important;
+  max-width:100% !important;
+  margin:0 !important;
+  white-space:nowrap !important;
+}
+
+html body main.pbw1-screen.lw2 .pbw1-reroll span { min-width:0; }
+
+@media (max-width:360px) {
+  html body main.pbw1-screen.lw2 .pbw1-reroll {
+    padding:0 6px 0 12px !important;
+    font-size:12.5px !important;
+  }
+  html body main.pbw1-screen.lw2 .pbw1-reroll {
+    gap:6px !important;
+  }
+  html body main.pbw1-screen.lw2 .pbw1-reroll b {
+    gap:4px !important;
+    padding:2px 4px 2px 7px !important;
+    font-size:14px !important;
+  }
+  html body main.pbw1-screen.lw2 .pbw1-reroll img {
+    width:19px !important;
+    min-width:19px !important;
+  }
+  html body main.pbw1-screen.lw2 .pbw1-actions:has(#pbw1Reroll) .pbw1-confirm {
+    padding:8px 10px !important;
+    font-size:13px !important;
+    gap:5px !important;
   }
 }
 

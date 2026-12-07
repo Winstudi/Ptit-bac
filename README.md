@@ -84,5 +84,5 @@ taille réellement affichée (×3 au maximum), puis l'inscrire dans
 
 ## Version
 
-`1.59.0`. Les tests automatiques ne remplacent pas un essai multijoueur sur
+`1.59.1`. Les tests automatiques ne remplacent pas un essai multijoueur sur
 le site déployé.
