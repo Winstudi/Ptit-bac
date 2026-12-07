@@ -1502,6 +1502,12 @@
     }
   }
 
+  // Temps restant au format m:ss (1:30, 0:09), comme sur la maquette.
+  function formatClock(ms) {
+    const total = Math.max(0, Math.ceil(Number(ms || 0) / 1000));
+    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+  }
+
   function bindViewport(screen) {
     cleanupViewportBinding?.();
 
@@ -1660,6 +1666,21 @@
         .slice(0,1)
         .toUpperCase();
 
+    const player = me();
+    const avatar =
+      typeof window.PtitBacAvatars?.markup === "function"
+        ? window.PtitBacAvatars.markup(player?.avatar, "as2-avatar-img", "", player?.id || player?.name || "")
+        : '<img class="as2-avatar-img" src="/lightning.png" alt="">';
+
+    const coins = (() => {
+      const display = window.PtitBacAdminDisplayState;
+      if (display?.admin && display?.infiniteCoins) return "∞";
+      return typeof getCoins === "function" ? String(getCoins()) : "0";
+    })();
+
+    // Six teintes qui se suivent, pour distinguer les catégories voisines.
+    const TINTS = ["violet", "blue", "cyan", "magenta", "orange", "green"];
+
     const fields = categories
       .map((category, index) => {
         const key = answerKey(category);
@@ -1671,15 +1692,13 @@
 
         return `
           <div
-            class="asv1-row ${value ? "has-value" : ""}"
+            class="as2-row ${value ? "has-value" : ""}"
             data-answer-row="${index}"
           >
-            <div class="asv1-category">
-              <span aria-hidden="true">${icon(category)}</span>
-              <strong title="${esc(category)}">${esc(category)}</strong>
-            </div>
+            <span class="as2-icon is-${TINTS[index % TINTS.length]}" aria-hidden="true">${icon(category)}</span>
+            <strong class="as2-name" title="${esc(category)}">${esc(category)}</strong>
 
-            <div class="asv1-input-wrap">
+            <div class="as2-field">
               <input
                 class="answer-input asv1-input"
                 data-category="${esc(category)}"
@@ -1692,13 +1711,13 @@
                 inputmode="text"
                 enterkeyhint="${isLast ? "done" : "next"}"
                 aria-label="${esc(category)}"
-                placeholder="Ta réponse..."
+                placeholder="Ta réponse…"
                 value="${esc(value)}"
               >
 
               <button
                 type="button"
-                class="asv1-clear"
+                class="as2-clear"
                 data-clear-index="${index}"
                 aria-label="Effacer la réponse"
               >×</button>
@@ -1708,60 +1727,78 @@
       .join("");
 
     setScreen(`
-      <main class="asv1-screen">
-        <header class="asv1-header">
+      <main class="asv1-screen as2">
+        <div class="as2-backdrop" aria-hidden="true"></div>
+        <div class="lw2-decor as2-decor" aria-hidden="true">
+          <span class="lw2-halo is-violet"></span><span class="lw2-halo is-magenta"></span>
+          <span class="lw2-tile is-a">A</span><span class="lw2-tile is-b">B</span><span class="lw2-tile is-c">C</span>
+          <i class="lw2-ray is-1"></i><i class="lw2-ray is-2"></i><i class="lw2-ray is-3"></i><i class="lw2-ray is-4"></i>
+          <span class="lw2-sparkles"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        </div>
+
+        <header class="as2-header">
           <button
-            class="asv1-quit"
+            class="as2-back"
             id="leaveGameBtn"
             type="button"
             aria-label="Quitter la partie"
           >
-            <img src="/lobby-exit.png" alt="">
+            <img src="/back-arrow.png" alt="">
           </button>
 
-          <span class="asv1-round-mini">
-            <span>Manche</span>
-            <strong>${Number(state.roundIndex || 0) + 1}/${Number(state.rounds || 1)}</strong>
-          </span>
+          <div class="as2-brand">
+            <img src="/ptitbac.logo.png" alt="P’tit Bac" width="62" height="52">
+            <span class="lw2-mode">CLASSIQUE</span>
+          </div>
+
+          <div class="as2-wallet" aria-label="Pièces">
+            <img src="/coin.png" alt="">
+            <strong>${esc(coins)}</strong>
+          </div>
         </header>
 
-        <section class="asv1-hero" aria-label="Lettre et temps restant">
-          <div class="asv1-letter-card">
-            <small>Lettre actuelle</small>
-            <strong>${esc(letter)}</strong>
-          </div>
+        <h1 class="as2-title">Tes réponses !</h1>
 
-          <div
-            class="asv1-timer"
-            id="timerRing"
-            style="--progress:100%"
-            aria-label="Temps restant"
-          >
-            <div>
-              <strong id="timer">${Number(state.duration || 0)}</strong>
-              <span>secondes</span>
-            </div>
-          </div>
+        <section class="as2-brief" aria-label="Consigne">
+          <span class="as2-avatar">${avatar}</span>
+          <p>Trouve un mot pour chaque catégorie qui commence par la lettre :</p>
+          <strong class="as2-letter" aria-label="Lettre ${esc(letter)}">${esc(letter)}</strong>
         </section>
 
-        <section
-          class="asv1-list"
-          id="answerList"
-          aria-label="Réponses"
+        <div class="as2-timer-zone">
+        <div
+          class="as2-timer"
+          id="timerRing"
+          role="timer"
+          aria-label="Temps restant"
+          style="--progress:100%"
         >
-          ${fields}
+          <span class="as2-timer-letter" aria-hidden="true">${esc(letter)}</span>
+          <svg class="as2-clock" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="13.5" r="8" fill="none" stroke="currentColor" stroke-width="2.4"/>
+            <path d="M12 9.5v4.3l2.6 1.6M9.5 2.8h5M12 2.8v2.7M18.6 6.2l1.6-1.6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+          </svg>
+          <strong id="timer">${formatClock(Number(state.duration || 0) * 1000)}</strong>
+          <i class="as2-timer-bar" aria-hidden="true"></i>
+        </div>
+        </div>
+
+        <section class="as2-panel" aria-label="Réponses">
+          <div class="asv1-list" id="answerList">
+            ${fields}
+          </div>
         </section>
 
-        <div class="asv1-submit-wrap">
-          <button
-            class="asv1-submit"
-            id="submitRound"
-            type="button"
-          >
-            <span aria-hidden="true">➤</span>
-            Valider mes réponses
-          </button>
-        </div>
+        <button
+          class="as2-submit"
+          id="submitRound"
+          type="button"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21.5 2.6 2.9 10.2c-.8.3-.8 1.4 0 1.7l6.3 2.4 2.4 6.3c.3.8 1.4.8 1.7 0l7.6-18.6c.3-.8-.5-1.6-1.4-1.4ZM9.4 14.3l11-11.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+          </svg>
+          Valider mes réponses
+        </button>
       </main>
     `);
 
@@ -1789,7 +1826,7 @@
         }
 
         const row =
-          input.closest(".asv1-row");
+          input.closest(".as2-row");
 
         if (!row) return;
 
@@ -1838,7 +1875,7 @@
 
     inputs.forEach((input, index) => {
       const row =
-        input.closest(".asv1-row");
+        input.closest(".as2-row");
 
       input.addEventListener("focus", () => {
         row?.classList.add("is-active");
@@ -1917,7 +1954,7 @@
           ] = "";
 
           input
-            .closest(".asv1-row")
+            .closest(".as2-row")
             ?.classList.remove("has-value");
 
           socket.emit(
@@ -2007,8 +2044,8 @@
       const seconds =
         Math.ceil(remaining / 1000);
 
-      timer.textContent =
-        String(seconds);
+      const clock = formatClock(remaining);
+      if (timer.textContent !== clock) timer.textContent = clock;
 
       const progress =
         Number(state.duration) > 0
@@ -2039,7 +2076,7 @@
       if (seconds <= 0) {
         document
           .querySelectorAll(
-            ".asv1-input,.asv1-clear,#submitRound"
+            ".asv1-input,.as2-clear,#submitRound"
           )
           .forEach(element => {
             element.disabled = true;
@@ -3514,34 +3551,8 @@ try{renderScoreboard=render;}catch{}
   }
 
   function syncAnswers() {
-    const root = document.querySelector(".asv1-screen");
-
-    if (root) {
-      const hero = root.querySelector(".asv1-hero");
-      const letterCard = root.querySelector(".asv1-letter-card");
-      const timer = root.querySelector(".asv1-timer");
-
-      setText(letterCard?.querySelector("small"), "Lettre");
-      useBackArrow(root.querySelector("#leaveGameBtn img"));
-
-      /* Logo au centre du bandeau, sans déplacer la lettre ni le chrono. */
-      const header = root.querySelector(".asv1-header");
-      if (header && !header.querySelector(".asv1-brand")) {
-        const logo = document.createElement("img");
-        logo.className = "asv1-brand";
-        logo.src = "/ptitbac.logo.png";
-        logo.alt = "P’tit Bac";
-        logo.width = 62;
-        logo.height = 52;
-        header.appendChild(logo);
-      }
-
-      /* Lettre et chrono restent dans leur bloc d'origine. */
-      if (hero && letterCard && letterCard.parentElement !== hero) hero.appendChild(letterCard);
-      if (hero && timer && timer.parentElement !== hero) hero.appendChild(timer);
-      if (hero?.hasAttribute("aria-hidden")) hero.removeAttribute("aria-hidden");
-    }
-
+    /* L'écran des réponses rend lui-même son en-tête (flèche, logo,
+       lettre, chrono) : seule la fenêtre « quitter » reste à ajuster. */
     patchExitModal(".asv1-exit-modal-backdrop");
   }
 

@@ -1,0 +1,571 @@
+/* =========================================================
+   P'tit Bac — Saisie des réponses (mode Classique)
+   Rendu : partie.js, section answer-screen-v1.js.
+   Classes gardées pour app.js : .asv1-screen (écran de partie),
+   .asv1-list (zone qui défile) et .asv1-input (champs de réponse).
+   Décor et badge CLASSIQUE partagés avec la roue (.lw2-*).
+   Aucun !important : les règles communes des écrans de partie
+   (.gameplay-flow .flow-screen) fixent la hauteur et les marges,
+   le fond et l'espacement sont portés par des éléments intérieurs.
+   ========================================================= */
+
+main.asv1-screen.as2 {
+  --u: calc(min(100vw, 480px) / 1086);
+  --x: clamp(0px, calc(var(--game-height, 100svh) - 1448 * var(--u)), 420px);
+  --as-pink: #ff5fd2;
+  --as-violet: #b35cff;
+  --as-gap: clamp(8px, calc(10px + .02 * var(--x)), 16px);
+  position: relative;
+  isolation: isolate;
+  gap: var(--as-gap);
+  color: #fff;
+  font-family: "Fredoka", "DM Sans", system-ui, sans-serif;
+}
+
+main.as2 *,
+main.as2 *::before,
+main.as2 *::after { box-sizing: border-box; }
+
+/* Seul le panneau des catégories cède de la hauteur. */
+main.as2 > :not(.as2-panel) { flex-shrink: 0; }
+
+body:has(main.as2) .economy-hud { display: none; }
+
+/* ---------- Fond et décor ---------- */
+
+.as2-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background:
+    radial-gradient(ellipse 80% 22% at 50% 102%, rgba(190, 70, 255, .45), transparent 70%),
+    radial-gradient(ellipse 70% 20% at 50% 4%, rgba(150, 70, 255, .30), transparent 72%),
+    radial-gradient(ellipse 60% 26% at 50% 58%, rgba(150, 70, 255, .18), transparent 75%),
+    linear-gradient(180deg, #1b0b50 0%, #1f0f5a 45%, #140a3e 100%);
+}
+
+/* Les tuiles A, B, C restent dans le haut de l'écran, hors des champs. */
+main.as2 .lw2-tile.is-c { top: calc(250 * var(--u)); left: calc(40 * var(--u)); }
+
+/* ---------- En-tête ---------- */
+
+.as2-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+}
+
+.as2-back,
+.as2-wallet {
+  border: 2px solid transparent;
+  background:
+    linear-gradient(180deg, rgba(42, 18, 100, .92), rgba(24, 10, 66, .92)) padding-box,
+    linear-gradient(135deg, #d58bff, #8a4cff 55%, #ff5fd2) border-box;
+  box-shadow: 0 0 14px rgba(179, 92, 255, .5), inset 0 1px 0 rgba(255, 255, 255, .12);
+}
+
+.as2-back {
+  justify-self: start;
+  width: 52px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  cursor: pointer;
+}
+
+.as2-back img {
+  width: 30px;
+  height: 28px;
+  object-fit: contain;
+  filter: drop-shadow(0 0 6px rgba(200, 120, 255, .6));
+}
+
+.as2-back:active { transform: scale(.95); }
+
+.as2-brand {
+  grid-column: 2;
+  display: grid;
+  justify-items: center;
+  margin-top: -4px;
+}
+
+.as2-brand img {
+  display: block;
+  width: clamp(76px, calc(200 * var(--u)), 104px);
+  height: auto;
+  filter: drop-shadow(0 0 10px rgba(190, 90, 255, .6));
+}
+
+.as2-brand .lw2-mode { margin-top: -6px; }
+
+.as2-wallet {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 14px 0 8px;
+  border-radius: 999px;
+}
+
+.as2-wallet img { width: 26px; height: 26px; object-fit: contain; }
+
+.as2-wallet strong {
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Titre « Tes réponses ! » (même style que « Tirage de la lettre ») ---------- */
+
+main.as2 .as2-title {
+  position: relative;
+  align-self: center;
+  margin: 0;
+  padding: 0 44px;
+  font-weight: 700;
+  font-style: italic;
+  text-align: center;
+  white-space: nowrap;
+  text-shadow: 0 0 14px rgba(200, 140, 255, .6), 0 3px 6px rgba(0, 0, 0, .35);
+}
+
+.as2-title::before,
+.as2-title::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  background:
+    linear-gradient(var(--as-pink), var(--as-pink)) 0 0 / 100% 3px no-repeat,
+    linear-gradient(var(--as-pink), var(--as-pink)) 0 50% / 100% 3px no-repeat,
+    linear-gradient(var(--as-pink), var(--as-pink)) 0 100% / 100% 3px no-repeat;
+  border-radius: 3px;
+  filter: drop-shadow(0 0 4px var(--as-pink));
+}
+.as2-title::before { left: 8px; transform: translateY(-50%) skewY(-18deg); }
+.as2-title::after { right: 8px; transform: translateY(-50%) skewY(18deg); }
+
+/* ---------- Consigne et lettre ---------- */
+
+.as2-brief {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 72px;
+  margin-right: 6px;
+  padding: 8px 4px 8px 10px;
+  border: 2px solid transparent;
+  border-radius: 22px;
+  background:
+    radial-gradient(ellipse at 12% 50%, rgba(255, 95, 210, .16), transparent 55%),
+    linear-gradient(160deg, rgba(60, 24, 128, .95), rgba(30, 12, 84, .95) 70%) padding-box,
+    linear-gradient(110deg, #ff6fd8, #b35cff 45%, #7a4cff) border-box;
+  box-shadow: 0 0 18px rgba(200, 90, 255, .45), inset 0 1px 0 rgba(255, 255, 255, .12);
+}
+
+.as2-avatar {
+  width: 56px;
+  height: 56px;
+  padding: 3px;
+  border: 2px solid transparent;
+  border-radius: 16px;
+  background:
+    linear-gradient(145deg, #7c46ff, #3a1e9c) padding-box,
+    linear-gradient(145deg, #ffb3ef, #c46bff 45%, #6a3cff) border-box;
+  box-shadow: 0 0 12px rgba(214, 110, 255, .6);
+}
+
+.as2-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 12px;
+}
+
+.as2-brief p {
+  margin: 0;
+  padding-left: 12px;
+  border-left: 2px solid rgba(190, 150, 255, .35);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: #f1e9ff;
+}
+
+/* Tuile de la lettre tirée, qui déborde légèrement du panneau */
+.as2-letter {
+  display: grid;
+  place-items: center;
+  width: 62px;
+  height: 62px;
+  margin: -12px -10px -12px 0;
+  border: 3px solid transparent;
+  border-radius: 16px;
+  background:
+    radial-gradient(circle at 40% 28%, #b067ff, #6a22d6 70%) padding-box,
+    linear-gradient(150deg, #ffd0fb, #d67bff 50%, #8a4cff) border-box;
+  box-shadow: 0 0 22px rgba(210, 100, 255, .85), inset 0 3px 0 rgba(255, 255, 255, .28);
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1;
+  transform: rotate(-6deg);
+  text-shadow: 0 0 10px rgba(255, 255, 255, .55), 0 3px 0 rgba(60, 10, 120, .5);
+}
+
+/* ---------- Chronomètre ---------- */
+
+/* Zone du chrono : chevrons lumineux de part et d'autre, à cheval sur le panneau. */
+.as2-timer-zone {
+  position: relative;
+  z-index: 2;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: calc(-1 * var(--as-gap) - 24px);
+}
+
+.as2-timer-zone::before,
+.as2-timer-zone::after {
+  content: "";
+  width: 18px;
+  height: 20px;
+  background:
+    linear-gradient(var(--as-pink), var(--as-pink)) 0 0 / 100% 3px no-repeat,
+    linear-gradient(var(--as-pink), var(--as-pink)) 0 50% / 100% 3px no-repeat,
+    linear-gradient(var(--as-pink), var(--as-pink)) 0 100% / 100% 3px no-repeat;
+  border-radius: 3px;
+  filter: drop-shadow(0 0 4px var(--as-pink));
+}
+.as2-timer-zone::before { transform: skewY(-18deg); }
+.as2-timer-zone::after { transform: skewY(18deg); }
+
+.as2-timer {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 150px;
+  height: 52px;
+  padding: 0 24px;
+  overflow: hidden;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background:
+    linear-gradient(180deg, #2b1170, #1a0a4c) padding-box,
+    linear-gradient(110deg, #ff6fd8, #c46bff 50%, #ff6fd8) border-box;
+  box-shadow: 0 0 18px rgba(255, 95, 210, .55), 0 0 36px rgba(180, 80, 255, .35);
+}
+
+.as2-clock {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  color: #fff;
+}
+
+.as2-timer strong {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 10px rgba(255, 255, 255, .45);
+}
+
+/* Évolution du temps : barre qui se vide, alimentée par --progress (tick existant). */
+.as2-timer-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: var(--progress, 100%);
+  height: 4px;
+  border-radius: 0 4px 4px 0;
+  background: linear-gradient(90deg, #ff5fd2, #c46bff);
+  box-shadow: 0 0 8px rgba(255, 95, 210, .9);
+  transition: width .1s linear;
+}
+
+/* Lettre rappelée près du chrono quand le clavier est ouvert */
+.as2-timer-letter { display: none; }
+
+.as2-timer.danger {
+  background:
+    linear-gradient(180deg, #5a0f4a, #2a0a40) padding-box,
+    linear-gradient(110deg, #ff5f8a, #ff2fb0 50%, #ff5f8a) border-box;
+  animation: as2Pulse 1s ease-in-out infinite;
+}
+
+.as2-timer.danger .as2-timer-bar { background: #ff5f8a; }
+
+@keyframes as2Pulse {
+  0%, 100% { box-shadow: 0 0 16px rgba(255, 70, 140, .6); }
+  50% { box-shadow: 0 0 30px rgba(255, 70, 140, .95); }
+}
+
+/* ---------- Panneau des catégories ---------- */
+
+.as2-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 34px 8px 10px 10px;
+  border: 2px solid transparent;
+  border-radius: 26px;
+  background:
+    linear-gradient(170deg, rgba(42, 16, 104, .92), rgba(24, 10, 70, .94)) padding-box,
+    linear-gradient(160deg, #e08bff, #9a4cff 45%, #ff6fd8) border-box;
+  box-shadow: 0 0 22px rgba(190, 90, 255, .5), inset 0 1px 0 rgba(255, 255, 255, .1);
+}
+
+/* Zone qui défile seule ; app.js y garde le champ actif visible. */
+main.as2 .asv1-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 6px 6px 2px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scroll-padding: 10px 0 14px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--as-pink) rgba(255, 255, 255, .08);
+}
+
+main.as2 .asv1-list::-webkit-scrollbar { width: 5px; }
+main.as2 .asv1-list::-webkit-scrollbar-track { background: rgba(255, 255, 255, .08); border-radius: 4px; }
+main.as2 .asv1-list::-webkit-scrollbar-thumb { background: var(--as-pink); border-radius: 4px; }
+
+.as2-row {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 62px;
+  padding: 8px 10px 8px 8px;
+  border: 1px solid rgba(170, 130, 255, .18);
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(74, 40, 150, .55), rgba(52, 26, 118, .55));
+  touch-action: pan-y;
+}
+
+.as2-row.is-active {
+  border-color: rgba(255, 140, 230, .55);
+  background: linear-gradient(180deg, rgba(92, 46, 170, .7), rgba(64, 30, 140, .7));
+}
+
+.as2-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  border: 2px solid rgba(255, 255, 255, .35);
+  font-size: 23px;
+  line-height: 1;
+  box-shadow: 0 0 10px var(--tint-glow), inset 0 2px 0 rgba(255, 255, 255, .3);
+  background: var(--tint);
+}
+
+.as2-icon.is-violet  { --tint: linear-gradient(160deg, #c47bff, #7a2ee0); --tint-glow: rgba(196, 123, 255, .6); }
+.as2-icon.is-blue    { --tint: linear-gradient(160deg, #6d8cff, #2c3fd6); --tint-glow: rgba(109, 140, 255, .6); }
+.as2-icon.is-cyan    { --tint: linear-gradient(160deg, #47e0f0, #0e8fb8); --tint-glow: rgba(71, 224, 240, .55); }
+.as2-icon.is-magenta { --tint: linear-gradient(160deg, #ff7ee0, #c42aa8); --tint-glow: rgba(255, 126, 224, .6); }
+.as2-icon.is-orange  { --tint: linear-gradient(160deg, #ffc24d, #f07a12); --tint-glow: rgba(255, 194, 77, .6); }
+.as2-icon.is-green   { --tint: linear-gradient(160deg, #5be38a, #14a24c); --tint-glow: rgba(91, 227, 138, .55); }
+
+.as2-name {
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 2px rgba(10, 2, 40, .6);
+}
+
+.as2-field {
+  position: relative;
+  min-width: 0;
+}
+
+/* 16 px minimum : en dessous, iOS zoome sur le champ. */
+main.as2 .asv1-input {
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  padding: 0 12px 0 14px;
+  border: 2px solid rgba(214, 160, 255, .65);
+  border-radius: 14px;
+  outline: none;
+  background: rgba(22, 8, 64, .85);
+  color: #fff;
+  font: 600 16px/1.2 "DM Sans", system-ui, sans-serif;
+  box-shadow: 0 0 10px rgba(190, 110, 255, .3), inset 0 2px 6px rgba(0, 0, 0, .3);
+  touch-action: pan-y;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+main.as2 .asv1-input::placeholder { color: #a99be0; opacity: 1; }
+
+/* Place du bouton d'effacement, seulement quand il est visible. */
+main.as2 :is(.as2-row.has-value, .as2-row.is-active) .asv1-input { padding-right: 36px; }
+
+main.as2 .asv1-input:focus {
+  border-color: #ff8ae3;
+  box-shadow: 0 0 0 3px rgba(255, 95, 210, .25), 0 0 16px rgba(255, 95, 210, .55);
+}
+
+main.as2 .asv1-input:disabled { opacity: .55; }
+
+.as2-row.has-value .asv1-input { border-color: rgba(170, 240, 200, .75); }
+
+.as2-clear {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  width: 30px;
+  height: 30px;
+  margin: 0;
+  padding: 0;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .12);
+  color: #fff;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.as2-row:not(.has-value):not(.is-active) .as2-clear { display: none; }
+
+/* ---------- Bouton « Valider mes réponses » ---------- */
+
+.as2-submit {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: calc(100% - 40px);
+  min-height: 58px;
+  margin: 2px auto 0;
+  padding: 10px 20px;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background:
+    linear-gradient(180deg, #c06bff 0%, #9238f0 50%, #6a1fc8 100%) padding-box,
+    linear-gradient(160deg, #ffd0fb, #e58cff 50%, #a35cff) border-box;
+  box-shadow:
+    0 0 24px rgba(190, 90, 255, .75),
+    0 8px 18px rgba(10, 2, 40, .5),
+    inset 0 3px 0 rgba(255, 255, 255, .35);
+  color: #fff;
+  font: 600 19px/1.1 "Fredoka", "DM Sans", system-ui, sans-serif;
+  text-shadow: 0 2px 3px rgba(0, 0, 0, .3);
+  cursor: pointer;
+}
+
+.as2-submit svg { width: 26px; height: 26px; flex: 0 0 auto; }
+
+/* Traits lumineux de chaque côté du bouton */
+.as2-submit::before,
+.as2-submit::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 18px;
+  background:
+    linear-gradient(var(--as-pink), var(--as-pink)) 0 0 / 100% 3px no-repeat,
+    linear-gradient(var(--as-pink), var(--as-pink)) 0 50% / 100% 3px no-repeat,
+    linear-gradient(var(--as-pink), var(--as-pink)) 0 100% / 100% 3px no-repeat;
+  filter: drop-shadow(0 0 4px var(--as-pink));
+}
+.as2-submit::before { left: -22px; transform: translateY(-50%) skewY(-20deg); }
+.as2-submit::after { right: -22px; transform: translateY(-50%) skewY(20deg); }
+
+.as2-submit:not(:disabled):active { transform: scale(.98); }
+
+.as2-submit:disabled {
+  opacity: .6;
+  box-shadow: none;
+  cursor: default;
+}
+
+/* ---------- Clavier ouvert ----------
+   bindViewport (partie.js) pose .is-keyboard-open quand le clavier réduit la
+   hauteur. Les blocs du haut se replient, la lettre reste visible près du
+   chrono, la liste garde le plus de place possible. */
+
+main.as2.is-keyboard-open { --as-gap: 8px; }
+
+main.as2.is-keyboard-open :is(.as2-header, .as2-title, .as2-brief) { display: none; }
+
+main.as2.is-keyboard-open .as2-timer { height: 44px; }
+main.as2.is-keyboard-open .as2-timer-zone { margin-bottom: -30px; }
+
+main.as2.is-keyboard-open .as2-timer-letter {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-left: -14px;
+  border-radius: 9px;
+  background: linear-gradient(160deg, #b067ff, #6a22d6);
+  box-shadow: 0 0 10px rgba(210, 100, 255, .8);
+  font-size: 19px;
+  font-weight: 700;
+}
+
+main.as2.is-keyboard-open .as2-timer strong { font-size: 24px; }
+main.as2.is-keyboard-open .as2-panel { padding-top: 28px; }
+main.as2.is-keyboard-open .as2-submit { min-height: 46px; font-size: 16px; }
+
+/* ---------- Petits écrans ---------- */
+
+/* Moins de 360 px : le nom passe au-dessus du champ, qui garde toute la largeur. */
+@media (max-width: 359px) {
+  .as2-row {
+    grid-template-columns: 38px minmax(0, 1fr);
+    grid-template-areas: "icon name" "icon field";
+    row-gap: 6px;
+  }
+  .as2-icon { grid-area: icon; width: 38px; height: 38px; font-size: 21px; }
+  .as2-name { grid-area: name; font-size: 14px; }
+  .as2-field { grid-area: field; }
+  .as2-brief { gap: 8px; }
+  .as2-brief p { padding-left: 8px; font-size: 12.5px; }
+  .as2-avatar { width: 46px; height: 46px; }
+  .as2-letter { width: 52px; height: 52px; font-size: 34px; }
+  .as2-submit { width: calc(100% - 28px); font-size: 17px; }
+  .as2-submit::before { left: -16px; }
+  .as2-submit::after { right: -16px; }
+}
+
+/* Écrans peu hauts : consigne et titre resserrés, la liste garde au moins deux lignes. */
+@media (max-height: 640px) {
+  .as2-brief { min-height: 60px; }
+  .as2-avatar { width: 46px; height: 46px; }
+  .as2-letter { width: 52px; height: 52px; font-size: 34px; }
+  .as2-submit { min-height: 50px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .as2-timer.danger { animation: none; }
+  .as2-timer-bar { transition: none; }
+}
