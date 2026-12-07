@@ -14,6 +14,13 @@ const ADMIN_DEFAULT_POLICY = Object.freeze({
   message: "Trop de requêtes administrateur."
 });
 
+// Événements de test réservés au développement local.
+const DEV_ONLY_EVENTS = new Set(["economy:rewardedAdDev"]);
+
+function isProductionHost() {
+  return String(process.env.RENDER || "").toLowerCase() === "true";
+}
+
 const EVENT_POLICIES = Object.freeze({
   "party:get": Object.freeze({ limit:30, windowMs:60_000, scope:"identity" }),
   "party:create": Object.freeze({ limit:6, windowMs:60_000, scope:"identity" }),
@@ -389,6 +396,16 @@ function installSocketSecurity(io, options = {}) {
         return;
       }
 
+      // Récompense publicitaire de développement : jamais en production,
+      // même si REWARDED_AD_DEV_MODE était activé par erreur sur Render.
+      if (DEV_ONLY_EVENTS.has(eventName) && isProductionHost()) {
+        callback?.({
+          ok: false,
+          error: "La pub recompensee sera activee avec l'application mobile."
+        });
+        return;
+      }
+
       if (
         eventName.startsWith("admin:") &&
         !isAuthorizedAdminSocket(socket)
@@ -531,6 +548,7 @@ module.exports = {
   GLOBAL_POLICY,
   ADMIN_DEFAULT_POLICY,
   EVENT_POLICIES,
+  DEV_ONLY_EVENTS,
   NON_ADMIN_PAYLOAD_LIMIT,
   ADMIN_PAYLOAD_LIMIT,
   walletToken,

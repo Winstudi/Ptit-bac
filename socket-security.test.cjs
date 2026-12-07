@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 
 const {
   ADMIN_DEFAULT_POLICY,
+  DEV_ONLY_EVENTS,
   EVENT_POLICIES,
   NON_ADMIN_PAYLOAD_LIMIT,
   createRateLimiter,
@@ -296,5 +297,48 @@ test("le rôle admin ne dépend d'aucune adresse e-mail, même déclarée dans l
   } finally {
     if (saved === undefined) delete process.env.PTITBAC_ADMIN_EMAIL;
     else process.env.PTITBAC_ADMIN_EMAIL = saved;
+  }
+});
+
+
+test("la récompense publicitaire de développement est refusée sur Render, même activée", () => {
+  const saved = { render: process.env.RENDER, dev: process.env.REWARDED_AD_DEV_MODE };
+  process.env.RENDER = "true";
+  process.env.REWARDED_AD_DEV_MODE = "true";
+  try {
+    assert.ok(DEV_ONLY_EVENTS.has("economy:rewardedAdDev"));
+    const io = fakeIo();
+    const socket = fakeSocket();
+    installSocketSecurity(io);
+    connect(io, socket);
+
+    const blocked = send(socket, "economy:rewardedAdDev", { requestId: "pub-test-0001" });
+    assert.equal(blocked.dispatched, false);
+    assert.equal(blocked.response?.ok, false);
+
+    // Les autres événements économiques passent toujours.
+    const other = send(socket, "economy:get", {});
+    assert.equal(other.dispatched, true);
+  } finally {
+    for (const [key, value] of [["RENDER", saved.render], ["REWARDED_AD_DEV_MODE", saved.dev]]) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test("hors Render, la récompense de développement reste transmise au serveur", () => {
+  const saved = process.env.RENDER;
+  process.env.RENDER = "false";
+  try {
+    const io = fakeIo();
+    const socket = fakeSocket();
+    installSocketSecurity(io);
+    connect(io, socket);
+    const sent = send(socket, "economy:rewardedAdDev", { requestId: "pub-test-0002" });
+    assert.equal(sent.dispatched, true);
+  } finally {
+    if (saved === undefined) delete process.env.RENDER;
+    else process.env.RENDER = saved;
   }
 });
