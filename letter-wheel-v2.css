@@ -1,0 +1,659 @@
+/* =========================================================
+   P'tit Bac — Tirage de la lettre V2 (habillage visuel)
+   La roue (letter-wheel-v1.js dans partie.js) est inchangée :
+   même DOM, mêmes identifiants, même animation. Ce fichier ne fait
+   que l'habiller selon la maquette (1086 px de large).
+   ========================================================= */
+
+html body main.pbw1-screen.lw2,
+html.gameplay-flow body main.flow-screen.pbw1-screen.lw2 {
+  --u:calc(min(100vw, 480px) / 1086);
+  --x:clamp(0px, calc(var(--game-height, 100svh) - 1448 * var(--u)), 360px);
+  --lw-line:#b35cff;
+  --lw-line-soft:rgba(179,92,255,.55);
+  --lw-pink:#ff5fd2;
+  --lw-gold:#ffc83a;
+
+  position:relative !important;
+  isolation:isolate;
+  box-sizing:border-box !important;
+  width:min(100%,480px) !important;
+  max-width:480px !important;
+  height:100% !important;
+  min-height:0 !important;
+  margin:0 auto !important;
+  display:flex !important;
+  flex-direction:column !important;
+  align-items:stretch !important;
+  justify-content:flex-start !important;
+  gap:calc(16 * var(--u) + .03 * var(--x)) !important;
+  padding:
+    max(calc(20 * var(--u)), env(safe-area-inset-top))
+    calc(40 * var(--u))
+    max(calc(30 * var(--u)), env(safe-area-inset-bottom)) !important;
+  overflow-x:hidden !important;
+  overflow-y:auto !important;
+  scrollbar-width:none;
+  color:#fff;
+  font-family:"Fredoka","DM Sans",system-ui,sans-serif !important;
+  background:
+    radial-gradient(ellipse 70% 30% at 50% 55%,rgba(150,70,255,.28),transparent 72%),
+    radial-gradient(ellipse 70% 22% at 50% 6%,rgba(150,70,255,.30),transparent 72%),
+    linear-gradient(180deg,#1b0b50 0%,#1f0f5a 45%,#140a3e 100%) !important;
+}
+
+main.pbw1-screen.lw2::-webkit-scrollbar { display:none; }
+body:has(main.pbw1-screen.lw2) .economy-hud { display:none !important; }
+
+main.pbw1-screen.lw2 *,
+main.pbw1-screen.lw2 *::before,
+main.pbw1-screen.lw2 *::after { box-sizing:border-box; }
+
+/* ---------- Décor discret ---------- */
+
+.lw2-decor { position:absolute; inset:0; z-index:-1; pointer-events:none; overflow:hidden; }
+
+.lw2-halo { position:absolute; border-radius:50%; filter:blur(calc(30 * var(--u))); opacity:.55; }
+.lw2-halo.is-violet { left:-20%; top:40%; width:70%; aspect-ratio:1; background:radial-gradient(circle,rgba(120,60,255,.55),transparent 68%); }
+.lw2-halo.is-magenta { right:-22%; top:62%; width:70%; aspect-ratio:1; background:radial-gradient(circle,rgba(255,70,200,.36),transparent 68%); }
+
+.lw2-tile {
+  position:absolute;
+  width:calc(80 * var(--u));
+  height:calc(80 * var(--u));
+  display:grid;
+  place-items:center;
+  border:max(1.5px,calc(4 * var(--u))) solid rgba(180,140,255,.42);
+  border-radius:calc(16 * var(--u));
+  background:linear-gradient(155deg,rgba(110,70,220,.45),rgba(50,24,130,.35));
+  box-shadow:0 0 calc(14 * var(--u)) rgba(140,90,255,.35),inset 0 calc(3 * var(--u)) 0 rgba(255,255,255,.12);
+  color:rgba(220,200,255,.72);
+  font-size:calc(46 * var(--u));
+  font-weight:700;
+  animation:lw2Float 6s ease-in-out infinite;
+}
+.lw2-tile.is-a { left:calc(200 * var(--u)); top:calc(96 * var(--u)); transform:rotate(-20deg); }
+.lw2-tile.is-b { right:calc(196 * var(--u)); top:calc(92 * var(--u)); transform:rotate(18deg); animation-delay:-2s; }
+.lw2-tile.is-c { left:calc(84 * var(--u)); top:calc(470 * var(--u) + .1 * var(--x)); transform:rotate(-14deg); opacity:.7; animation-delay:-4s; }
+
+@keyframes lw2Float { 0%,100% { translate:0 0; } 50% { translate:0 calc(-8 * var(--u)); } }
+
+.lw2-ray { position:absolute; width:calc(90 * var(--u)); height:calc(10 * var(--u)); border-radius:999px; opacity:.8; }
+.lw2-ray.is-1 { left:calc(96 * var(--u)); top:calc(250 * var(--u)); transform:rotate(18deg); background:linear-gradient(90deg,transparent,#4f7bff); box-shadow:0 0 12px #4f7bff; }
+.lw2-ray.is-2 { left:calc(130 * var(--u)); top:calc(190 * var(--u)); transform:rotate(34deg); width:calc(60 * var(--u)); background:linear-gradient(90deg,transparent,#4f7bff); opacity:.45; }
+.lw2-ray.is-3 { right:calc(96 * var(--u)); top:calc(246 * var(--u)); transform:rotate(-20deg); background:linear-gradient(90deg,#ff5fd2,transparent); box-shadow:0 0 12px #ff5fd2; }
+.lw2-ray.is-4 { right:calc(130 * var(--u)); top:calc(186 * var(--u)); transform:rotate(-36deg); width:calc(60 * var(--u)); background:linear-gradient(90deg,#b35cff,transparent); opacity:.45; }
+
+.lw2-sparkles i {
+  position:absolute;
+  width:max(2px,calc(8 * var(--u)));
+  height:max(2px,calc(8 * var(--u)));
+  border-radius:2px;
+  transform:rotate(45deg);
+  background:#ff8ad8;
+  box-shadow:0 0 calc(10 * var(--u)) rgba(255,120,220,.9);
+  opacity:.6;
+  animation:lw2Twinkle 3.4s ease-in-out infinite;
+}
+.lw2-sparkles i:nth-child(1) { left:8%;  top:30%; background:#5ad8ff; box-shadow:0 0 8px #5ad8ff; }
+.lw2-sparkles i:nth-child(2) { left:86%; top:36%; background:#ffb84d; animation-delay:-.7s; }
+.lw2-sparkles i:nth-child(3) { left:70%; top:38%; background:#ff9b5a; animation-delay:-1.4s; opacity:.4; }
+.lw2-sparkles i:nth-child(4) { left:10%; top:52%; animation-delay:-2.1s; }
+.lw2-sparkles i:nth-child(5) { left:88%; top:62%; background:#9b7bff; animation-delay:-2.8s; }
+.lw2-sparkles i:nth-child(6) { left:6%;  top:74%; animation-delay:-.4s; }
+.lw2-sparkles i:nth-child(7) { left:85%; top:80%; animation-delay:-1.9s; }
+.lw2-sparkles i:nth-child(8) { left:28%; top:86%; animation-delay:-3.1s; opacity:.4; }
+.lw2-sparkles i:nth-child(9) { left:93%; top:48%; background:#5ad8ff; animation-delay:-1.1s; }
+.lw2-sparkles i:nth-child(10){ left:3%;  top:62%; background:#ff8ad8; animation-delay:-2.4s; }
+
+@keyframes lw2Twinkle { 0%,100% { opacity:.15; scale:.6; } 50% { opacity:.9; scale:1; } }
+
+/* ---------- En-tête ---------- */
+
+html body main.pbw1-screen.lw2 .lw2-header {
+  position:relative !important;
+  flex:0 0 auto !important;
+  display:grid !important;
+  grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) !important;
+  align-items:start !important;
+  width:100% !important;
+  height:auto !important;
+  min-height:0 !important;
+  margin:0 !important;
+  padding:0 !important;
+  border:0 !important;
+  background:none !important;
+  box-shadow:none !important;
+  transform:none !important;
+  gap:0 !important;
+}
+
+html body main.pbw1-screen.lw2 .pbw1-exit,
+html body main.pbw1-screen.lw2 .pbw1-wallet {
+  border:max(1.5px,calc(4 * var(--u))) solid transparent !important;
+  background:
+    linear-gradient(180deg,rgba(42,18,100,.92),rgba(24,10,66,.92)) padding-box,
+    linear-gradient(135deg,#d58bff,#8a4cff 55%,#ff5fd2) border-box !important;
+  box-shadow:0 0 calc(16 * var(--u)) rgba(179,92,255,.5),inset 0 calc(2 * var(--u)) 0 rgba(255,255,255,.12) !important;
+}
+
+html body main.pbw1-screen.lw2 .pbw1-exit {
+  grid-column:1 !important;
+  justify-self:start !important;
+  align-self:start !important;
+  width:calc(96 * var(--u)) !important;
+  height:calc(78 * var(--u)) !important;
+  min-width:44px !important;
+  min-height:40px !important;
+  padding:calc(14 * var(--u)) calc(20 * var(--u)) !important;
+  border-radius:calc(22 * var(--u)) !important;
+  display:grid !important;
+  place-items:center !important;
+}
+
+html body main.pbw1-screen.lw2 .pbw1-exit img {
+  width:100% !important;
+  height:100% !important;
+  max-width:30px !important;
+  max-height:28px !important;
+  filter:drop-shadow(0 0 6px rgba(200,120,255,.6)) !important;
+  object-fit:contain !important;
+}
+
+html body main.pbw1-screen.lw2 .lw2-brand {
+  grid-column:2;
+  display:grid;
+  grid-template-columns:1fr;
+  justify-items:center;
+  margin-top:calc(-20 * var(--u));
+}
+
+html body main.pbw1-screen.lw2 .lw2-brand .pbw1-brand {
+  grid-column:auto !important;
+  max-width:none !important;
+  max-height:none !important;
+  object-fit:contain !important;
+  position:static !important;
+  width:calc(190 * var(--u)) !important;
+  min-width:84px !important;
+  height:auto !important;
+  margin:0 !important;
+  transform:none !important;
+  filter:drop-shadow(0 0 calc(10 * var(--u)) rgba(190,90,255,.6)) !important;
+}
+
+.lw2-mode {
+  margin-top:calc(-8 * var(--u));
+  padding:calc(2 * var(--u)) calc(22 * var(--u));
+  border:max(1.5px,calc(4 * var(--u))) solid #fff;
+  border-radius:999px;
+  background:linear-gradient(180deg,#3fa0ff,#1f55e6);
+  box-shadow:0 0 calc(14 * var(--u)) rgba(70,170,255,.75);
+  font-size:max(11px,calc(32 * var(--u)));
+  font-weight:700;
+  letter-spacing:.05em;
+  line-height:1.2;
+}
+
+html body main.pbw1-screen.lw2 .pbw1-wallet {
+  grid-column:3 !important;
+  justify-self:end !important;
+  align-self:start !important;
+  display:flex !important;
+  align-items:center !important;
+  gap:calc(14 * var(--u)) !important;
+  width:auto !important;
+  height:calc(78 * var(--u)) !important;
+  min-height:40px !important;
+  padding:0 calc(26 * var(--u)) 0 calc(14 * var(--u)) !important;
+  border-radius:999px !important;
+}
+
+html body main.pbw1-screen.lw2 .pbw1-wallet img {
+  position:static !important;
+  width:calc(56 * var(--u)) !important;
+  min-width:24px !important;
+  height:auto !important;
+  transform:none !important;
+}
+
+html body main.pbw1-screen.lw2 .pbw1-wallet strong {
+  font-size:max(15px,calc(36 * var(--u))) !important;
+  font-weight:600 !important;
+  font-variant-numeric:tabular-nums;
+}
+
+/* ---------- Étapes : 1 ✓ · 2 (actuelle) · 3 ---------- */
+
+.lw2-steps {
+  flex:0 0 auto;
+  display:grid;
+  grid-template-columns:repeat(3,calc(150 * var(--u)));
+  justify-content:center;
+  column-gap:calc(64 * var(--u));
+  margin:calc(-10 * var(--u)) 0 0;
+  padding:0;
+  list-style:none;
+}
+
+.lw2-steps li { position:relative; display:grid; justify-items:center; gap:calc(6 * var(--u)); }
+
+.lw2-steps li + li::before {
+  content:"";
+  position:absolute;
+  top:calc(32 * var(--u));
+  right:calc(50% + 34 * var(--u));
+  width:calc(146 * var(--u));
+  height:max(1.5px,calc(4 * var(--u)));
+  border-radius:999px;
+  background:rgba(150,110,240,.55);
+}
+
+/* Le trait Catégories → Lettre est « parcouru » */
+.lw2-steps li.is-current::before {
+  background:linear-gradient(90deg,#b35cff,var(--lw-pink));
+  box-shadow:0 0 calc(8 * var(--u)) var(--lw-pink);
+}
+
+.lw2-steps b {
+  width:calc(64 * var(--u));
+  height:calc(64 * var(--u));
+  min-width:26px;
+  min-height:26px;
+  display:grid;
+  grid-auto-flow:column;
+  place-items:center;
+  place-content:center;
+  border:max(1.5px,calc(4 * var(--u))) solid rgba(150,110,240,.75);
+  border-radius:50%;
+  background:radial-gradient(circle at 50% 30%,#2c1670,#140a3c);
+  font-size:max(12px,calc(30 * var(--u)));
+  font-weight:600;
+  font-style:normal;
+}
+
+.lw2-steps b i {
+  font-style:normal;
+  font-size:.7em;
+  color:#c7b6ff;
+}
+
+.lw2-steps li.is-done b { font-size:max(10px,calc(24 * var(--u))); }
+
+.lw2-steps span {
+  font-size:max(10.5px,calc(26 * var(--u)));
+  font-weight:600;
+  color:#a99be0;
+  white-space:nowrap;
+}
+
+.lw2-steps li.is-done span { color:#c9bdf0; }
+
+.lw2-steps li.is-current b {
+  width:calc(74 * var(--u));
+  height:calc(74 * var(--u));
+  margin-top:calc(-5 * var(--u));
+  border-color:var(--lw-pink);
+  background:radial-gradient(circle at 50% 30%,#4a1c86,#1d0b4c);
+  box-shadow:0 0 calc(16 * var(--u)) var(--lw-pink),inset 0 0 calc(8 * var(--u)) rgba(255,95,210,.45);
+  font-size:max(14px,calc(36 * var(--u)));
+}
+
+.lw2-steps li.is-current span { color:#fff; }
+
+/* ---------- Titre ---------- */
+
+html body main.pbw1-screen.lw2 .lw2-title {
+  position:relative;
+  flex:0 0 auto;
+  align-self:center;
+  margin:0 !important;
+  padding:0 calc(64 * var(--u));
+  font-size:max(21px,calc(58 * var(--u))) !important;
+  line-height:1.1 !important;
+  letter-spacing:0 !important;
+  font-weight:700;
+  font-style:italic;
+  text-align:center;
+  text-shadow:0 0 calc(14 * var(--u)) rgba(200,140,255,.6),0 3px 6px rgba(0,0,0,.35);
+}
+
+.lw2-title::before,
+.lw2-title::after {
+  content:"";
+  position:absolute;
+  top:50%;
+  width:calc(36 * var(--u));
+  height:calc(40 * var(--u));
+  background:
+    linear-gradient(var(--lw-pink),var(--lw-pink)) 0 0 / 100% max(2px,calc(5 * var(--u))) no-repeat,
+    linear-gradient(var(--lw-pink),var(--lw-pink)) 0 50% / 100% max(2px,calc(5 * var(--u))) no-repeat,
+    linear-gradient(var(--lw-pink),var(--lw-pink)) 0 100% / 100% max(2px,calc(5 * var(--u))) no-repeat;
+  border-radius:calc(4 * var(--u));
+  filter:drop-shadow(0 0 4px var(--lw-pink));
+}
+.lw2-title::before { left:0; transform:translateY(-50%) skewY(-18deg); }
+.lw2-title::after { right:0; transform:translateY(-50%) skewY(18deg); }
+
+/* ---------- Carte « C'est l'heure de la roue ! » ---------- */
+
+html body main.pbw1-screen.lw2 .lw2-chooser {
+  position:relative !important;
+  flex:0 0 auto !important;
+  align-self:center !important;
+  display:grid !important;
+  grid-template-columns:auto minmax(0,1fr) !important;
+  align-items:center !important;
+  gap:calc(30 * var(--u)) !important;
+  width:calc(720 * var(--u)) !important;
+  max-width:100% !important;
+  min-height:calc(118 * var(--u)) !important;
+  margin:0 !important;
+  padding:calc(8 * var(--u)) calc(28 * var(--u)) calc(8 * var(--u)) calc(40 * var(--u)) !important;
+  border:max(1.5px,calc(4 * var(--u))) solid transparent !important;
+  border-radius:calc(36 * var(--u)) !important;
+  background:
+    radial-gradient(ellipse at 15% 50%,rgba(255,95,210,.18),transparent 55%),
+    linear-gradient(160deg,rgba(60,24,128,.95),rgba(30,12,84,.95) 70%) padding-box,
+    linear-gradient(110deg,#ff6fd8,#b35cff 45%,#7a4cff) border-box !important;
+  box-shadow:0 0 calc(22 * var(--u)) rgba(200,90,255,.5),inset 0 calc(3 * var(--u)) 0 rgba(255,255,255,.12) !important;
+}
+
+html body main.pbw1-screen.lw2 .lw2-chooser .pbw1-lightning {
+  position:relative !important;
+  width:calc(122 * var(--u)) !important;
+  height:calc(122 * var(--u)) !important;
+  min-width:50px !important;
+  min-height:50px !important;
+  flex-basis:auto !important;
+  margin:calc(-6 * var(--u)) 0 !important;
+  padding:calc(5 * var(--u)) !important;
+  border:max(1.5px,calc(5 * var(--u))) solid transparent !important;
+  border-radius:calc(26 * var(--u)) !important;
+  background:
+    linear-gradient(145deg,#7c46ff,#3a1e9c) padding-box,
+    linear-gradient(145deg,#ffb3ef,#c46bff 45%,#6a3cff) border-box !important;
+  box-shadow:0 0 calc(16 * var(--u)) rgba(214,110,255,.7),0 calc(6 * var(--u)) calc(12 * var(--u)) rgba(10,2,40,.5) !important;
+  overflow:visible !important;
+}
+
+html body main.pbw1-screen.lw2 .lw2-chooser .pbw1-lightning > img:not(.ptb-equipped-frame-overlay) {
+  width:100% !important;
+  height:100% !important;
+  object-fit:cover !important;
+  border-radius:calc(20 * var(--u)) !important;
+}
+
+html body main.pbw1-screen.lw2 .lw2-chooser-copy {
+  min-width:0;
+  display:grid !important;
+  gap:calc(4 * var(--u)) !important;
+}
+
+html body main.pbw1-screen.lw2 .lw2-chooser-copy strong {
+  white-space:normal;
+  font-size:max(14px,calc(36 * var(--u))) !important;
+  line-height:1.15 !important;
+  font-weight:600 !important;
+  color:#fff !important;
+}
+
+html body main.pbw1-screen.lw2 .lw2-chooser-copy span {
+  white-space:normal;
+  font-size:max(11.5px,calc(28 * var(--u))) !important;
+  line-height:1.2 !important;
+  color:#c8b8f5 !important;
+  margin:0 !important;
+}
+
+/* ---------- Roue ---------- */
+
+html body main.pbw1-screen.lw2 .pbw1-wheel-zone {
+  flex:0 0 auto !important;
+  align-self:center !important;
+  width:min(calc(720 * var(--u) + .5 * var(--x)), 96%, 520px, calc(var(--game-height, 100svh) - 350px)) !important;
+  max-width:none !important;
+  aspect-ratio:1 !important;
+  margin:auto !important;
+}
+
+/* Halo violet autour de la roue */
+html body main.pbw1-screen.lw2 .pbw1-wheel-zone::before {
+  content:"";
+  position:absolute;
+  inset:-14%;
+  z-index:0;
+  border-radius:50%;
+  background:
+    radial-gradient(circle,rgba(180,90,255,.42) 45%,rgba(140,60,255,.18) 58%,transparent 70%);
+  pointer-events:none;
+  animation:lw2Glow 3.2s ease-in-out infinite;
+}
+
+@keyframes lw2Glow { 0%,100% { opacity:.75; } 50% { opacity:1; } }
+
+html body main.pbw1-screen.lw2 .pbw1-wheel-shell {
+  padding:calc(22 * var(--u)) !important;
+  background:
+    conic-gradient(from 210deg,#fff1a8,#ffc83a 20%,#c47d0e 40%,#ffd75a 60%,#b8700a 80%,#fff1a8) !important;
+  box-shadow:
+    0 0 0 max(1.5px,calc(3 * var(--u))) rgba(120,70,0,.85),
+    0 0 calc(30 * var(--u)) rgba(255,190,60,.55),
+    0 0 calc(60 * var(--u)) rgba(180,90,255,.55),
+    0 calc(14 * var(--u)) calc(30 * var(--u)) rgba(0,0,0,.45) !important;
+}
+
+html body main.pbw1-screen.lw2 .pbw1-wheel {
+  border:max(2px,calc(5 * var(--u))) solid rgba(255,215,90,.9) !important;
+  box-shadow:inset 0 0 calc(30 * var(--u)) rgba(10,0,40,.55) !important;
+}
+
+/* Lettres orientées vers le centre, comme sur la maquette */
+html body main.pbw1-screen.lw2 .pbw1-letter b {
+  top:calc(36 * var(--u)) !important;
+  transform:translateX(-50%) !important;
+  font-family:"Fredoka","DM Sans",system-ui,sans-serif !important;
+  font-size:max(13px,calc(44 * var(--u))) !important;
+  font-weight:700 !important;
+  color:#fff !important;
+  text-shadow:0 0 calc(6 * var(--u)) rgba(255,255,255,.45),0 2px 3px rgba(20,0,50,.8) !important;
+}
+
+/* Pointeur doré */
+html body main.pbw1-screen.lw2 .pbw1-pointer {
+  top:calc(-14 * var(--u)) !important;
+  width:calc(78 * var(--u)) !important;
+  height:calc(72 * var(--u)) !important;
+  min-width:30px !important;
+  min-height:28px !important;
+  border:0 !important;
+  background:linear-gradient(180deg,#fff3b0,#ffc83a 55%,#d08a10) !important;
+  clip-path:polygon(0 0,100% 0,50% 100%) !important;
+  filter:drop-shadow(0 0 calc(10 * var(--u)) rgba(255,200,60,.9)) drop-shadow(0 calc(3 * var(--u)) calc(4 * var(--u)) rgba(0,0,0,.45)) !important;
+}
+
+/* Bouton central */
+html body main.pbw1-screen.lw2 .pbw1-center {
+  width:30% !important;
+  border:max(3px,calc(10 * var(--u))) solid transparent !important;
+  background:
+    radial-gradient(circle at 45% 35%,#3a1f7a 0%,#1d0f4a 55%,#0f0730 100%) padding-box,
+    linear-gradient(145deg,#ffe28a,#d89a1c 50%,#ffd75a) border-box !important;
+  box-shadow:
+    0 0 calc(22 * var(--u)) rgba(255,200,60,.45),
+    0 calc(6 * var(--u)) calc(18 * var(--u)) rgba(0,0,0,.5),
+    inset 0 0 calc(24 * var(--u)) rgba(160,90,255,.45) !important;
+}
+
+html body main.pbw1-screen.lw2 #pbw1CenterLetter {
+  font-family:"Fredoka","DM Sans",system-ui,sans-serif !important;
+  font-size:max(40px,calc(120 * var(--u))) !important;
+  font-weight:700 !important;
+  color:#d6b2ff !important;
+  text-shadow:0 0 calc(14 * var(--u)) rgba(190,110,255,.95),0 0 calc(30 * var(--u)) rgba(160,80,255,.7) !important;
+}
+
+/* Lettre gagnante : blanche, lumineuse */
+html body main.pbw1-screen.lw2.is-drawn #pbw1CenterLetter,
+html body main.pbw1-screen.lw2 .pbw1-wheel-zone.is-landed #pbw1CenterLetter {
+  color:#fff !important;
+  text-shadow:0 0 calc(12 * var(--u)) #fff,0 0 calc(30 * var(--u)) rgba(255,95,210,.9),0 0 calc(50 * var(--u)) rgba(180,90,255,.8) !important;
+}
+
+html body main.pbw1-screen.lw2 .pbw1-wheel-zone.is-landed .pbw1-center {
+  box-shadow:
+    0 0 calc(34 * var(--u)) rgba(255,200,60,.8),
+    0 0 calc(70 * var(--u)) rgba(255,95,210,.55),
+    inset 0 0 calc(24 * var(--u)) rgba(255,95,210,.45) !important;
+}
+
+/* ---------- Boutons ---------- */
+
+html body main.pbw1-screen.lw2 .pbw1-actions {
+  flex:0 0 auto !important;
+  width:calc(780 * var(--u)) !important;
+  max-width:100% !important;
+  margin:0 auto calc(10 * var(--u)) !important;
+  display:grid !important;
+  grid-template-columns:1fr !important;
+  gap:calc(20 * var(--u)) !important;
+}
+
+/* Lettre tirée : Relancer (20 pièces) à gauche, Valider à droite */
+html body main.pbw1-screen.lw2 .pbw1-actions:has(#pbw1Reroll) {
+  width:100% !important;
+  grid-template-columns:minmax(0,460fr) minmax(0,520fr) !important;
+  align-items:center !important;
+}
+
+html body main.pbw1-screen.lw2 .pbw1-confirm {
+  display:flex !important;
+  align-items:center !important;
+  justify-content:center !important;
+  gap:calc(18 * var(--u)) !important;
+  width:100% !important;
+  min-height:max(56px,calc(116 * var(--u))) !important;
+  padding:calc(10 * var(--u)) calc(26 * var(--u)) !important;
+  border:max(2px,calc(4 * var(--u))) solid transparent !important;
+  border-radius:999px !important;
+  background:
+    linear-gradient(180deg,#c06bff 0%,#9238f0 50%,#6a1fc8 100%) padding-box,
+    linear-gradient(160deg,#ffd0fb,#e58cff 50%,#a35cff) border-box !important;
+  box-shadow:
+    0 0 calc(26 * var(--u)) rgba(190,90,255,.75),
+    0 calc(10 * var(--u)) calc(20 * var(--u)) rgba(10,2,40,.5),
+    inset 0 calc(4 * var(--u)) 0 rgba(255,255,255,.35) !important;
+  color:#fff !important;
+  font-family:"Fredoka","DM Sans",system-ui,sans-serif !important;
+  font-size:max(17px,calc(48 * var(--u))) !important;
+  font-weight:600 !important;
+  line-height:1.1 !important;
+  text-shadow:0 2px 3px rgba(0,0,0,.3);
+}
+
+html body main.pbw1-screen.lw2 .pbw1-actions:has(#pbw1Reroll) .pbw1-confirm {
+  font-size:max(14px,calc(36 * var(--u))) !important;
+  min-height:max(52px,calc(110 * var(--u))) !important;
+}
+
+html body main.pbw1-screen.lw2 .pbw1-confirm span {
+  margin:0 !important;
+  font-size:1.1em !important;
+}
+
+html body main.pbw1-screen.lw2 .pbw1-reroll {
+  display:flex !important;
+  align-items:center !important;
+  justify-content:space-between !important;
+  gap:calc(12 * var(--u)) !important;
+  width:100% !important;
+  height:auto !important;
+  min-height:max(52px,calc(106 * var(--u))) !important;
+  padding:0 calc(14 * var(--u)) 0 calc(28 * var(--u)) !important;
+  border:max(1.5px,calc(4 * var(--u))) solid transparent !important;
+  border-radius:999px !important;
+  background:
+    linear-gradient(180deg,rgba(54,18,110,.92),rgba(30,10,76,.92)) padding-box,
+    linear-gradient(110deg,#ff6fd8,#c46bff 60%,#8a4cff) border-box !important;
+  box-shadow:0 0 calc(16 * var(--u)) rgba(255,95,210,.45),inset 0 0 calc(14 * var(--u)) rgba(255,95,210,.2) !important;
+  color:#fff !important;
+  font-family:"Fredoka","DM Sans",system-ui,sans-serif !important;
+  font-size:max(13px,calc(32 * var(--u))) !important;
+  font-weight:600 !important;
+}
+
+html body main.pbw1-screen.lw2 .pbw1-reroll b {
+  border:0 !important;
+  box-shadow:none !important;
+  display:flex !important;
+  align-items:center !important;
+  gap:calc(8 * var(--u)) !important;
+  padding:calc(4 * var(--u)) calc(14 * var(--u)) !important;
+  border-left:max(1px,calc(3 * var(--u))) solid rgba(255,255,255,.25) !important;
+  border-radius:0 !important;
+  background:none !important;
+  font-size:max(15px,calc(38 * var(--u))) !important;
+  font-weight:600 !important;
+}
+
+html body main.pbw1-screen.lw2 .pbw1-reroll img {
+  width:calc(50 * var(--u)) !important;
+  min-width:22px !important;
+  height:auto !important;
+}
+
+html body main.pbw1-screen.lw2 .pbw1-reroll:disabled {
+  opacity:.6 !important;
+  background:
+    linear-gradient(180deg,rgba(44,26,90,.85),rgba(28,16,64,.85)) padding-box,
+    linear-gradient(110deg,rgba(170,150,220,.5),rgba(170,150,220,.5)) border-box !important;
+  box-shadow:none !important;
+}
+
+html body main.pbw1-screen.lw2 :is(.pbw1-confirm,.pbw1-reroll):not(:disabled):active {
+  transform:scale(.97) !important;
+}
+
+.lw2-cost-note {
+  grid-column:1 / -1;
+  margin:0;
+  text-align:center;
+  font-family:"DM Sans",system-ui,sans-serif;
+  font-size:max(11px,calc(24 * var(--u)));
+  font-weight:700;
+  color:#ffb3c8;
+}
+
+html body main.pbw1-screen.lw2 .pbw1-wait {
+  flex:0 0 auto !important;
+  margin:0 0 calc(10 * var(--u)) !important;
+  padding:calc(24 * var(--u)) calc(34 * var(--u)) !important;
+  border:max(1.5px,calc(4 * var(--u))) solid transparent !important;
+  border-radius:999px !important;
+  background:
+    linear-gradient(180deg,rgba(48,22,118,.9),rgba(28,12,82,.92)) padding-box,
+    linear-gradient(110deg,rgba(255,111,216,.7),rgba(179,92,255,.7)) border-box !important;
+  text-align:center !important;
+  font-size:max(14px,calc(34 * var(--u))) !important;
+  font-weight:600 !important;
+  color:#fff !important;
+}
+
+/* ---------- Petits écrans ---------- */
+
+@media (max-width:350px) {
+  html body main.pbw1-screen.lw2 .pbw1-actions:has(#pbw1Reroll) {
+    grid-template-columns:1fr !important;
+  }
+}
+
+@media (prefers-reduced-motion:reduce) {
+  .lw2-tile,
+  .lw2-sparkles i,
+  html body main.pbw1-screen.lw2 .pbw1-wheel-zone::before { animation:none !important; }
+}
+
+/* Lettre tirée : deux boutons + éventuel message, on laisse un peu plus de place */
+html body main.pbw1-screen.lw2.is-drawn .pbw1-wheel-zone {
+  width:min(calc(720 * var(--u) + .5 * var(--x)), 96%, 520px, calc(var(--game-height, 100svh) - 375px)) !important;
+}

@@ -662,10 +662,11 @@
         const end =
           (i + 1) * SEGMENT;
 
+        // Teintes de la maquette : violet vif / bleu nuit.
         const color =
           i % 2
-            ? "#242166"
-            : "#7534c9";
+            ? "#22176a"
+            : "#8a3cf0";
 
         return (
           `${color} ${start}deg ${end}deg`
@@ -694,8 +695,15 @@
       "Un joueur";
 
     setScreen(`
-      <main class="pbw1-screen letter-prototype">
-        <header class="pbw1-top">
+      <main class="pbw1-screen letter-prototype lw2 ${selectedLetter ? "is-drawn" : ""}">
+        <div class="lw2-decor" aria-hidden="true">
+          <span class="lw2-halo is-violet"></span><span class="lw2-halo is-magenta"></span>
+          <span class="lw2-tile is-a">A</span><span class="lw2-tile is-b">B</span><span class="lw2-tile is-c">C</span>
+          <i class="lw2-ray is-1"></i><i class="lw2-ray is-2"></i><i class="lw2-ray is-3"></i><i class="lw2-ray is-4"></i>
+          <span class="lw2-sparkles"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        </div>
+
+        <header class="pbw1-top lw2-header">
           <button
             class="pbw1-exit"
             id="pbw1Exit"
@@ -708,13 +716,14 @@
             >
           </button>
 
-          <img
-            class="pbw1-brand"
-            src="/ptitbac.logo.png"
-            alt="P’tit Bac"
-            width="62"
-            height="52"
-          >
+          <div class="lw2-brand">
+            <img
+              class="pbw1-brand"
+              src="/ptitbac.logo.png"
+              alt="P’tit Bac"
+            >
+            <span class="lw2-mode">CLASSIQUE</span>
+          </div>
 
           <div class="pbw1-wallet">
             <img
@@ -725,20 +734,15 @@
           </div>
         </header>
 
-        <nav
-          class="pbw1-steps"
-          aria-label="Étapes de la manche"
-        >
-          <span>Catégories</span>
-          <i>•</i>
-          <strong aria-current="step">
-            Lettre
-          </strong>
-          <i>•</i>
-          <span>À vous de jouer</span>
-        </nav>
+        <ol class="lw2-steps" aria-label="Étapes de la manche">
+          <li class="is-done"><b>1<i aria-hidden="true">✓</i></b><span>Catégories</span></li>
+          <li class="is-current" aria-current="step"><b>2</b><span>Lettre</span></li>
+          <li><b>3</b><span>Manche</span></li>
+        </ol>
 
-        <section class="pbw1-chooser">
+        <h1 class="lw2-title">Tirage de la lettre</h1>
+
+        <section class="pbw1-chooser lw2-chooser">
           <div class="pbw1-lightning">
             <img
               src="/lightning.png"
@@ -746,14 +750,19 @@
             >
           </div>
 
-          <div class="pbw1-chooser-copy">
-            <small>C’est à</small>
-            <strong>
-              ${escapeHtml(chooserName)}
-            </strong>
-            <span>
-              de lancer la roue
-            </span>
+          <div class="pbw1-chooser-copy lw2-chooser-copy">
+            ${
+              selectedLetter
+                ? `<strong>Lettre tirée : ${escapeHtml(selectedLetter)} !</strong>
+                   <span>${isChooser
+                     ? "Valide-la ou relance la roue."
+                     : `${escapeHtml(chooserName)} valide la lettre…`}</span>`
+                : isChooser
+                  ? `<strong>C’est l’heure de la roue !</strong>
+                     <span>On tire une lettre au hasard…</span>`
+                  : `<strong>C’est à ${escapeHtml(chooserName)}</strong>
+                     <span>de lancer la roue…</span>`
+            }
           </div>
         </section>
 
@@ -863,6 +872,11 @@
                   )}
                   <span>→</span>
                 </button>
+                ${
+                  state.mode !== "quick" && !canReroll
+                    ? `<p class="lw2-cost-note" role="status">Il te manque ${Math.max(0, rerollCost - (typeof getCoins === "function" ? getCoins() : 0))} pièce${rerollCost - (typeof getCoins === "function" ? getCoins() : 0) > 1 ? "s" : ""} pour relancer la roue.</p>`
+                    : ""
+                }
               </section>
             `
             : isChooser

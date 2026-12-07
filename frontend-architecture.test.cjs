@@ -653,3 +653,27 @@ test("choix des catégories V3 : même logique (événements serveur), nouveau r
   assert.match(salons, /cat-existing-chooser-avatar/);
   assert.match(fs.readFileSync(path.join(root, "app.js"), "utf8"), /\.cat-v2,\.catv3,/);
 });
+
+test("tirage de la lettre V2 : habillage seul, roue et relance payante conservées", () => {
+  const partie = read("partie.js");
+  // Même roue : identifiants, événements serveur et clé anti double débit.
+  for (const id of ["pbw1Wheel", "pbw1Center", "pbw1CenterLetter", "pbw1Launch", "pbw1Reroll", "pbw1Confirm", "pbw1Actions"]) {
+    assert.match(partie, new RegExp(`id="${id}"`));
+  }
+  assert.match(partie, /"game:spinLetter"/);
+  assert.match(partie, /"game:rerollLetter"/);
+  assert.match(partie, /"game:confirmLetter"/);
+  // Nouveau rendu.
+  assert.match(partie, /pbw1-screen letter-prototype lw2/);
+  assert.match(partie, /Tirage de la lettre/);
+  assert.match(partie, /<li class="is-done"><b>1<i[^>]*>✓<\/i><\/b><span>Catégories<\/span>/);
+  assert.match(partie, /lw2-cost-note/);
+  assert.match(partie, /pour relancer la roue/);
+  // Feuille chargée et publiée.
+  assert.match(read("index.html"), /letter-wheel-v2\.css\?v=/);
+  assert.match(read("frontend-assets.cjs"), /"letter-wheel-v2\.css"/);
+  assert.match(read("public-files.json"), /"\/letter-wheel-v2\.css"/);
+  const css = read("letter-wheel-v2.css");
+  assert.match(css, /main\.pbw1-screen\.lw2/);
+  assert.doesNotMatch(css, /pointer-events:\s*none[^}]*pbw1-(reroll|confirm)/);
+});
