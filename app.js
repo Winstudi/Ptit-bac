@@ -14,10 +14,6 @@ const session = {
   serverTimeOffsetMs: 0,
 };
 
-const GAME_COST = 0;
-const PROFILE_ICONS = ["🐼","🦊","🐯","🐸","🦁","🐨","🐙","🦄","🤖","😎","🧠","⭐"];
-const LETTER_WHEEL = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
-
 function getProfile() {
   return {
     name: localStorage.getItem("petitbac_profile_name") || "",
@@ -43,10 +39,6 @@ function setWalletState(token, balance) {
     session.walletBalance = Math.max(0, Math.floor(Number(balance)));
     localStorage.setItem("petitbac_walletBalance", String(session.walletBalance));
   }
-}
-
-function canAffordGame() {
-  return true; // Participation contrôlée en vies par le serveur.
 }
 
 function initWallet(cb = () => {}) {
@@ -383,32 +375,6 @@ function renderShop() {
   return renderHome();
 }
 
-function renderCoins() { renderShop(); }
-
-function renderCategoriesInfo() {
-  return renderHome();
-}
-
-function renderHowTo() {
-  return renderHome();
-}
-
-function gameCoin(sizeClass = "") {
-  return `<span class="game-coin ${sizeClass}" aria-hidden="true"><span class="game-coin-crown">♛</span></span>`;
-}
-
-function walletBadge(extraClass = "") {
-  return `<div class="wallet-badge ${extraClass}">${gameCoin("game-coin-sm")}<strong>${getCoins()}</strong></div>`;
-}
-
-function renderNameForm() {
-  return renderHome();
-}
-
-function renderJoinForm() {
-  return renderHome();
-}
-
 function render() {
   if (!session.state) return renderHome();
   clearInterval(session.timerHandle);
@@ -437,19 +403,8 @@ function statIcon(type) {
   return icons[type] || "";
 }
 
-function formatDuration(seconds) {
-  const value = Number(seconds) || 0;
-  if (value === 90) return "1m30";
-  if (value === 60) return "60s";
-  return `${value}s`;
-}
-
 function renderLobby() {
   setScreen('<main class="screen center-screen"><p role="status">Chargement de la partie…</p></main>');
-}
-
-function openLobbySettingPopover() {
-  // Compatibilité : le lobby moderne gère ses réglages.
 }
 
 function difficultyLabel(value) {
@@ -479,10 +434,6 @@ function renderRoundWaiting() {
 
 function renderValidation() {
   setScreen('<main class="screen center-screen"><p role="status">Chargement de la partie…</p></main>');
-}
-
-function rankedPlayers() {
-  return [...session.state.players].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
 }
 
 function renderScoreboard() {

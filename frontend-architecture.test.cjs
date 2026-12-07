@@ -702,3 +702,31 @@ test("préparation de manche V2 : habillage seul, données et compte à rebours 
   assert.match(read("frontend-assets.cjs"), /"round-intro-v2\.css"/);
   assert.match(read("public-files.json"), /"\/round-intro-v2\.css"/);
 });
+
+test("nettoyage phase 1 : le code mort retiré ne revient pas, ses voisins restent", () => {
+  const source = name => fs.readFileSync(path.join(root, name), "utf8");
+  // Déclaration de fonction ou de constante, quels que soient les espaces.
+  const declares = (code, name) =>
+    new RegExp(`\\bfunction\\s+${name}\\s*\\(|\\b(?:const|let|var)\\s+${name}\\s*=`).test(code);
+
+  const app = source("app.js");
+  const removed = [
+    "GAME_COST", "PROFILE_ICONS", "LETTER_WHEEL", "canAffordGame",
+    "renderCoins", "renderCategoriesInfo", "renderHowTo", "renderNameForm", "renderJoinForm",
+    "walletBadge", "gameCoin", "formatDuration", "openLobbySettingPopover", "rankedPlayers"
+  ];
+  for (const name of removed) {
+    assert.equal(declares(app, name), false, `app.js déclare encore ${name}`);
+  }
+  // Fonctions voisines conservées : toujours déclarées dans app.js.
+  for (const name of ["renderShop", "renderHome", "render", "renderLobby", "renderScoreboard", "difficultyLabel", "statIcon"]) {
+    assert.equal(declares(app, name), true, `app.js ne déclare plus ${name}`);
+  }
+
+  assert.equal(declares(source("reward-chests-service.js"), "itemBucket"), false);
+
+  const authHook = require("./auth-hook.js");
+  assert.equal(typeof authHook, "function", "auth-hook.js doit toujours exporter son installateur");
+  assert.equal(authHook.normalizeAccountEmail, undefined);
+  assert.equal(declares(source("auth-hook.js"), "normalizeAccountEmail"), true, "la fonction reste utilisée en interne");
+});

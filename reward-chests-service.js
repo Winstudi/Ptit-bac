@@ -154,10 +154,6 @@ function safeClaimKey(value) {
   return /^[a-zA-Z0-9:_-]{8,120}$/.test(key) ? key : "";
 }
 
-function itemBucket(type) {
-  return type === "avatar" ? "avatars" : type === "frame" ? "frames" : type === "tag" ? "tags" : "";
-}
-
 function normalizeCatalogRarity(value) {
   const rarity = String(value || "").trim().toLowerCase();
   return ALL_ITEM_RARITIES.includes(rarity) ? rarity : "commun";

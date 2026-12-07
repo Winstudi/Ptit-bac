@@ -205,4 +205,3 @@ function installAccountAuth(io, options = {}) {
 }
 
 module.exports = installAccountAuth;
-module.exports.normalizeAccountEmail = normalizeAccountEmail;
