@@ -22,7 +22,8 @@ const BUNDLES = Object.freeze([
       "account-v1.css",
       "profil.css",
       "shop-screen-v2.css",
-      "quests-screen-v1.css"
+      "quests-screen-v1.css",
+      "connection-status.css"
     ])
   }),
   Object.freeze({

@@ -1,0 +1,54 @@
+/* Bandeau d'état de la connexion (app.js, connectionBanner). */
+.ptb-connection {
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top));
+  left: 50%;
+  z-index: 100000;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: min(92vw, 420px);
+  padding: 9px 16px;
+  border-radius: 999px;
+  color: #fff;
+  font: 600 14px/1.25 "DM Sans", system-ui, sans-serif;
+  text-align: center;
+  box-shadow: 0 6px 20px rgba(8, 4, 30, .45);
+  pointer-events: none;
+}
+
+.ptb-connection[hidden] { display: none; }
+
+.ptb-connection[data-state="lost"] {
+  background: linear-gradient(180deg, #e2445f, #b8243f);
+  border: 1.5px solid #ffb3c0;
+}
+
+.ptb-connection[data-state="lost"]::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  border: 2px solid rgba(255, 255, 255, .45);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: ptbConnectionSpin .8s linear infinite;
+}
+
+.ptb-connection[data-state="restored"] {
+  background: linear-gradient(180deg, #2dbb7a, #17905a);
+  border: 1.5px solid #b6f5d6;
+}
+
+.ptb-connection[data-state="restored"]::before {
+  content: "✓";
+  font-weight: 800;
+}
+
+@keyframes ptbConnectionSpin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ptb-connection[data-state="lost"]::before { animation: none; }
+}

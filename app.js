@@ -108,6 +108,72 @@ function toast(message) {
   toastEl._t = setTimeout(() => toastEl.classList.remove("show"), 2200);
 }
 
+// Bandeau d'état de la connexion : visible quand la connexion au serveur est
+// perdue (après une seconde, pour ignorer les micro-coupures), puis
+// « rétablie » au retour. Les déconnexions demandées par l'app elle-même
+// (changement de compte) ne l'affichent pas.
+const connectionBanner = (() => {
+  const LOST_DELAY_MS = 1000;
+  const RESTORED_MS = 2500;
+  let el = null;
+  let lostTimer = null;
+  let restoredTimer = null;
+  let shown = false;
+  let everConnected = false;
+
+  function node() {
+    if (el?.isConnected) return el;
+    el = document.createElement("div");
+    el.id = "connectionBanner";
+    el.className = "ptb-connection";
+    el.setAttribute("role", "status");
+    el.setAttribute("aria-live", "polite");
+    el.hidden = true;
+    document.body.appendChild(el);
+    return el;
+  }
+
+  function show(state, text) {
+    const banner = node();
+    banner.dataset.state = state;
+    banner.textContent = text;
+    banner.hidden = false;
+  }
+
+  function lost(text = "Connexion perdue. Reconnexion en cours…") {
+    clearTimeout(restoredTimer);
+    shown = true;
+    show("lost", text);
+  }
+
+  return {
+    connected() {
+      clearTimeout(lostTimer);
+      lostTimer = null;
+      everConnected = true;
+      if (!shown) return;
+      shown = false;
+      show("restored", "Connexion rétablie");
+      clearTimeout(restoredTimer);
+      restoredTimer = setTimeout(() => { if (el) el.hidden = true; }, RESTORED_MS);
+    },
+    disconnected(reason) {
+      if (!everConnected || reason === "io client disconnect") return;
+      clearTimeout(lostTimer);
+      lostTimer = setTimeout(() => {
+        if (!socket.connected) lost();
+      }, LOST_DELAY_MS);
+    },
+    offline() {
+      if (everConnected) lost("Pas de réseau. Reconnexion dès son retour…");
+    }
+  };
+})();
+
+socket.on("connect", () => connectionBanner.connected());
+socket.on("disconnect", reason => connectionBanner.disconnected(reason));
+window.addEventListener("offline", () => connectionBanner.offline());
+
 socket.on("toast", toast);
 socket.on("wallet:update", ({ balance } = {}) => {
   setWalletState(session.walletToken, balance);
