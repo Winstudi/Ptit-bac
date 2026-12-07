@@ -711,6 +711,7 @@
               <span>Boîte de réception</span>
               <i id="homeInboxBadge" class="hm-menu-inbox-badge" hidden>0</i>
             </button>
+            <button id="homeFeedback" type="button">${img("create")}<span>Signaler un bug / Mon avis</span></button>
             <button id="homeAdminMenu" class="hm-menu-admin" type="button" hidden>
               ${img("admin-crown")}
               <span>Menu admin</span>
@@ -922,6 +923,15 @@
 
     refreshHomeAdminEntry();
     window.PtitBacInbox?.refreshCount?.();
+
+    document.getElementById("homeFeedback")?.addEventListener("click", () => {
+      closeMenu();
+      if (typeof window.PtitBacAdmin?.feedback === "function") {
+        window.PtitBacAdmin.feedback("report-avis");
+      } else {
+        toast("Le formulaire d’avis n’est pas disponible pour le moment.");
+      }
+    });
 
     document.getElementById("homeSettings")?.addEventListener("click", () => {
       showDetails(`

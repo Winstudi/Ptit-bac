@@ -2130,6 +2130,34 @@
     updatePreview();
   }
 
+  // Contexte joint aux avis des testeurs : sans lui, un rapport de bug est
+  // souvent impossible à reproduire.
+  function feedbackContext() {
+    try {
+      const screen =
+        document.querySelector("#app main")?.className
+          .split(/\s+/)
+          .filter(name => name && !/^(screen|flow-screen|flow-enter)$/.test(name))
+          .slice(0, 2)
+          .join(" ")
+          .slice(0, 60) || "inconnu";
+      const version =
+        document.querySelector('script[src*="app.js?v="]')?.src.match(/[?&]v=([\w.-]+)/)?.[1] || "";
+      const parts = [
+        `écran ${screen}`,
+        session?.state?.phase ? `phase ${session.state.phase}` : "",
+        session?.state?.mode ? `mode ${session.state.mode}` : "",
+        version ? `version ${version}` : "",
+        `${window.innerWidth}×${window.innerHeight}`,
+        navigator.userAgent.replace(/\s+/g, " ").slice(0, 140),
+        typeof socket !== "undefined" && socket.connected === false ? "hors connexion" : ""
+      ].filter(Boolean);
+      return `\n\n— Contexte : ${parts.join(" · ")}`;
+    } catch {
+      return "";
+    }
+  }
+
   function feedbackModal(type="report-avis") {
     const isBug = type === "report-bug";
 
@@ -2145,21 +2173,21 @@
         </div>
 
         <h2>
-          ${isBug ? "Signaler une réponse" : "Donne-nous ton avis"}
+          ${isBug ? "Signaler une réponse" : "Signaler un bug ou donner ton avis"}
         </h2>
 
         <p class="admin-v1-sub">
           ${
             isBug
               ? "Explique pourquoi tu penses que la réponse devrait être acceptée."
-              : "Une idée ou quelque chose à améliorer ? Ton avis nous aide."
+              : "Un bug, un écran bloqué, une idée ? Dis-nous ce que tu faisais et ce qui s’est passé. L’écran et l’appareil sont ajoutés automatiquement."
           }
         </p>
 
         <textarea
           id="feedbackText"
-          maxlength="1000"
-          placeholder="${isBug ? "Explique le problème…" : "Écris ton avis…"}"
+          maxlength="${isBug ? 1000 : 650}"
+          placeholder="${isBug ? "Explique le problème…" : "Ex. : en mode Bombe, l’écran s’est figé après l’explosion…"}"
         ></textarea>
 
         <button
@@ -2185,7 +2213,11 @@
           {
             type,
             message:
-              overlay.querySelector("#feedbackText")?.value,
+              isBug
+                ? overlay.querySelector("#feedbackText")?.value
+                : String(overlay.querySelector("#feedbackText")?.value || "").trim()
+                  ? String(overlay.querySelector("#feedbackText").value).trim().slice(0, 650) + feedbackContext()
+                  : "",
             friendCode:friendCode(),
             playerName:profile().name,
             roomCode:session?.code || ""
@@ -2487,6 +2519,12 @@
     },
 
     refresh:refreshAdmin,
+
+    // Fenêtre « Signaler un bug ou donner ton avis », ouverte par le menu
+    // de l'accueil pour tous les joueurs.
+    feedback(type="report-avis") {
+      return feedbackModal(type === "report-bug" ? "report-bug" : "report-avis");
+    },
 
     isAdmin() {
       return state.admin;

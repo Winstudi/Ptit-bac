@@ -160,6 +160,14 @@ const EVENT_POLICIES = Object.freeze({
     message: "La liste d’amis est actualisée trop rapidement."
   }),
 
+  // Avis et signalements de bugs, ouverts à tous depuis le menu de l'accueil.
+  "feedback:submit": Object.freeze({
+    limit: 5,
+    windowMs: 10 * 60_000,
+    scope: "identity",
+    message: "Tu as déjà envoyé plusieurs messages. Réessaie dans quelques minutes."
+  }),
+
   "players:report": Object.freeze({
     limit: 4,
     windowMs: 10 * 60_000,
