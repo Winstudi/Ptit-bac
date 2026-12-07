@@ -608,3 +608,30 @@ test("salon privé V4 : composant commun Classique / Bombe", () => {
   assert.match(lobby, /class="pl-voice-status"/);
   assert.match(bomb, /commsContext/);
 });
+
+test("recherche publique V1 : composant commun, chat écrit sans vocal, paramètres en lecture seule", () => {
+  const search = fs.readFileSync(path.join(root, "public-search-v1.js"), "utf8");
+  const salons = read("lobby-screen-v4.js");
+  const bomb = read("bombe.js");
+
+  assert.match(search, /window\.PtitBacPublicSearch = Object\.freeze/);
+  assert.match(salons, /state\.mode === "quick" && window\.PtitBacPublicSearch/);
+  assert.match(bomb, /search\.markup\(cfg\)/);
+
+  // Mise à jour en place (pas de rendu complet à chaque arrivée).
+  assert.match(salons, /search\.isMounted\("classic", state\.code\)/);
+  assert.match(bomb, /search\.isMounted\("bomb", state\.code\)/);
+
+  // Chat écrit réel, aucun vocal.
+  assert.match(search, /room:chat:send/);
+  assert.match(search, /room:chat:history/);
+  assert.doesNotMatch(search, /plVoiceMic|plVoiceHeadphones|room:voice/);
+
+  // Lecture seule : aucun bouton de modification.
+  assert.doesNotMatch(search, /data-plv4-step|data-plv4-toggle/);
+  for (const key of ["rounds", "categoryCount", "duration", "categoryDifficulty"]) assert.match(salons, new RegExp(`key: "${key}", label`));
+  for (const key of ["lives", "fuse", "showTimer", "difficulty"]) assert.match(bomb, new RegExp(`key: "${key}", label`));
+
+  // Classique : lettres, pas de bombe.
+  assert.match(search, /cfg\.variant === "bomb" \? bombArt\(\) : lettersArt\(\)/);
+});

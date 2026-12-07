@@ -1666,6 +1666,95 @@
       </main>`;
   }
 
+  /* ---------- Recherche publique Classique (voir public-search-v1.js) ---------- */
+
+  // Dernier état du groupe de matchmaking (quick:ready-state) : début de la
+  // recherche et fin du compte à rebours, en heure serveur.
+  let publicSearchGroup = { code: "", deadline: 0, starting: false };
+
+  function classicPublicConfig(state, user) {
+    const difficulty = CLASSIC_DIFFICULTY_LABELS[state.categoryDifficulty] || "Débutant";
+    const sameGroup = publicSearchGroup.code === state.code;
+    return {
+      variant: "classic",
+      code: state.code,
+      modeLabel: "CLASSIQUE",
+      maxPlayers: LOBBY_MAX_PLAYERS,
+      serverOffsetMs: Number(session.serverTimeOffsetMs) || 0,
+      searchStartedAt: Number(state.searchStartedAt) || 0,
+      searchMinMs: Number(state.searchMinMs) || 0,
+      countdownEndsAt: sameGroup && publicSearchGroup.starting ? Number(publicSearchGroup.deadline) || 0 : 0,
+      players: state.players.map(player => ({
+        id: player.id,
+        name: player.name || "Joueur",
+        avatarHtml: avatarMarkup(player),
+        avatarKey: player.avatar || "",
+        frameId: player.frameId || "",
+        isSelf: String(player.id) === String(session.playerId),
+        connected: player.isBot || player.connected !== false
+      })),
+      settings: [
+        { key: "rounds", label: "Manches", icon: "/lightning.png", value: String(Number(state.rounds || 1)) },
+        { key: "categoryCount", label: "Catégories", icon: "/lobby-categories.png", value: String(Number(state.categoryCount || state.categories?.length || 6)) },
+        { key: "duration", label: "Temps", icon: "/lobby-clock.png", value: `${Number(state.duration || 60)} secondes` },
+        { key: "categoryDifficulty", label: "Difficulté", icon: "/difficulty.png", value: difficulty, valueClass: "is-green" }
+      ],
+      chat: {
+        code: state.code,
+        playerId: session.playerId,
+        name: user?.name || "Joueur",
+        avatar: user?.avatar || ""
+      }
+    };
+  }
+
+  let publicSearchLeaving = false;
+  function leavePublicSearch() {
+    const state = session.state;
+    if (!state || publicSearchLeaving) return;
+    publicSearchLeaving = true;
+    socket.timeout(8000).emit("room:leave", { code: state.code, playerId: session.playerId }, (err, res) => {
+      publicSearchLeaving = false;
+      if (err || !res?.ok) {
+        return toast(res?.error || "Impossible de quitter la recherche pour le moment.");
+      }
+      window.PtitBacPublicSearch?.destroy?.();
+      clearSession();
+      if (typeof initWallet === "function") initWallet(() => renderHome());
+      else renderHome();
+    });
+  }
+
+  function renderClassicPublicSearch(state, user) {
+    const search = window.PtitBacPublicSearch;
+    const cfg = classicPublicConfig(state, user);
+    // Mise à jour en place : les animations ne repartent pas de zéro.
+    if (search.isMounted("classic", state.code)) {
+      search.update(cfg);
+      return;
+    }
+    setScreen(search.markup(cfg));
+    search.mount(document.querySelector("main.pubq"), cfg, { onBack: leavePublicSearch });
+  }
+
+  try {
+    socket.on("quick:ready-state", payload => {
+      const state = session?.state;
+      if (!state || state.mode !== "quick" || state.phase !== "lobby") return;
+      publicSearchGroup = {
+        code: state.code,
+        deadline: Number(payload?.deadline) || 0,
+        starting: payload?.starting === true
+      };
+      if (window.PtitBacPublicSearch?.isMounted("classic", state.code)) {
+        window.PtitBacPublicSearch.update(classicPublicConfig(state, me()));
+      }
+    });
+    socket.on("quick:error", () => {
+      publicSearchGroup = { code: "", deadline: 0, starting: false };
+    });
+  } catch {}
+
   function renderLobbyV5() {
     clearInterval(session.timerHandle);
     session.localAnswers = {};
@@ -1673,6 +1762,10 @@
     const state = session.state;
     const user = me();
     if (!state || state.phase !== "lobby") return render();
+
+    if (state.mode === "quick" && window.PtitBacPublicSearch) {
+      return renderClassicPublicSearch(state, user);
+    }
 
     const categoryCount = Number(
       state.categoryCount || state.categories?.length || 6
@@ -3403,6 +3496,12 @@
       state.mode !== "quick" ||
       state.phase !== "lobby"
     ) {
+      clearQuickLobbyCountdown();
+      return;
+    }
+
+    // La recherche publique V1 affiche son propre compte à rebours.
+    if (window.PtitBacPublicSearch) {
       clearQuickLobbyCountdown();
       return;
     }

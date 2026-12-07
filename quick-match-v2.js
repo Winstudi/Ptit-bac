@@ -8,7 +8,14 @@ module.exports = function installQuickMatch({
   leave = () => {},
   startDelayMs = 3200,
   participantCount = entries => entries.length,
-  hasReplaceableFiller = () => false
+  hasReplaceableFiller = () => false,
+  // Durée minimale de recherche avant de pouvoir lancer (0 = immédiat).
+  // Un groupe complet (maxGroupSize participants) n'attend pas.
+  minSearchMs = 0,
+  maxGroupSize = 6,
+  // Salon public : les joueurs entrés dans la recherche sont prêts d'office
+  // (pas de bouton Prêt dans l'écran de recherche).
+  autoReady = false
 }) {
   const entries = new Map();
   const tokenOwners = new Map();
@@ -54,6 +61,8 @@ module.exports = function installQuickMatch({
       allReady: count >= 2 && readyCount === count,
       starting: !!group.starting,
       deadline: group.starting ? group.deadline : null,
+      searchStartedAt: group.createdAt || 0,
+      searchEndsAt: (group.createdAt || 0) + minSearchMs,
       players
     };
   }
@@ -72,10 +81,17 @@ module.exports = function installQuickMatch({
     }
   }
 
+  function searchDone(group) {
+    if (minSearchMs <= 0) return true;
+    if (safeParticipantCount(group) >= maxGroupSize) return true;
+    return Date.now() - (group.createdAt || 0) >= minSearchMs;
+  }
+
   function canStart(group) {
     return (
       !group.matching &&
       safeParticipantCount(group) >= 2 &&
+      searchDone(group) &&
       [...group.entries].every(entry =>
         entry.ready &&
         entry.playerId &&
@@ -99,13 +115,29 @@ module.exports = function installQuickMatch({
     group.starting = false;
   }
 
+  function clearSearchTimer(group) {
+    if (group.searchTimer) clearTimeout(group.searchTimer);
+    group.searchTimer = null;
+  }
+
   function update(group) {
     const count = group.entries.size;
 
     if (!count) {
       cancelPendingStart(group);
+      clearSearchTimer(group);
       groups.delete(group);
       return;
+    }
+
+    // Fin de la recherche minimale : on réévalue le groupe à ce moment-là.
+    if (!searchDone(group) && !group.searchTimer) {
+      const wait = Math.max(50, (group.createdAt || 0) + minSearchMs - Date.now());
+      group.searchTimer = setTimeout(() => {
+        group.searchTimer = null;
+        if (groups.has(group)) update(group);
+      }, wait);
+      group.searchTimer.unref?.();
     }
 
     const shouldStart = canStart(group);
@@ -141,6 +173,7 @@ module.exports = function installQuickMatch({
     group.starting = false;
     group.deadline = null;
     group.matching = true;
+    clearSearchTimer(group);
 
     const selected = [...group.entries];
     broadcast(group);
@@ -206,6 +239,29 @@ module.exports = function installQuickMatch({
       ready: entry.ready,
       ...readySnapshot(entry.group)
     });
+  }
+
+  /** Le groupe de ce salon est en compte à rebours ou en lancement. */
+  function isStarting(code) {
+    const safeCode = String(code || "").trim().toUpperCase();
+    if (!safeCode) return false;
+    for (const group of groups) {
+      if ((group.starting || group.matching) && [...group.entries].some(entry =>
+        String(entry.code || "").trim().toUpperCase() === safeCode
+      )) return true;
+    }
+    return false;
+  }
+
+  /** Snapshot courant (recherche, compte à rebours) du groupe d'un salon. */
+  function snapshotByCode(code) {
+    const safeCode = String(code || "").trim().toUpperCase();
+    for (const group of groups) {
+      if ([...group.entries].some(entry => String(entry.code || "").trim().toUpperCase() === safeCode)) {
+        return readySnapshot(group);
+      }
+    }
+    return null;
   }
 
   function refreshByCode(code) {
@@ -277,6 +333,8 @@ module.exports = function installQuickMatch({
           ) || {
             entries: new Set(),
             timer: null,
+            searchTimer: null,
+            createdAt: Date.now(),
             deadline: null,
             starting: false,
             matching: false
@@ -304,6 +362,7 @@ module.exports = function installQuickMatch({
         }
 
         entry.group = group;
+        if (autoReady) entry.ready = true;
         group.entries.add(entry);
         groups.add(group);
 
@@ -345,9 +404,12 @@ module.exports = function installQuickMatch({
     cancel,
     setReady,
     refreshByCode,
+    isStarting,
+    snapshotByCode,
     close() {
       for (const group of groups) {
         if (group.timer) clearTimeout(group.timer);
+        if (group.searchTimer) clearTimeout(group.searchTimer);
       }
 
       groups.clear();

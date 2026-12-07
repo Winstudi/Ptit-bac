@@ -39,7 +39,7 @@ class FakeSocket {
 const token = char => String(char).repeat(48);
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-function createHarness({ startDelayMs = 8 } = {}) {
+function createHarness({ startDelayMs = 8, ...options } = {}) {
   const io = new FakeIO();
   const matches = [];
   let playerSeq = 0;
@@ -60,7 +60,8 @@ function createHarness({ startDelayMs = 8 } = {}) {
     leave() {},
     match: async selected => {
       matches.push(selected.map(entry => entry.playerId));
-    }
+    },
+    ...options
   });
 
   async function join(id, char) {
@@ -141,4 +142,42 @@ test("le snapshot compte le filler sans créer de fausse socket", async () => {
     assert.equal(snapshot.readyCount, 1);
     assert.equal(snapshot.players.length, 1);
   } finally { h.quick.close(); }
+});
+
+
+test("recherche publique : aucun lancement avant la durée minimale, joueurs prêts d'office", async () => {
+  const h = createHarness({ startDelayMs: 10, minSearchMs: 120, autoReady: true });
+  try {
+    const a = await h.join("a", "a");
+    const b = await h.join("b", "b");
+    const snapshot = b.socket.last("quick:ready-state");
+    assert.equal(snapshot.readyCount, 2, "prêts sans bouton");
+    assert.ok(snapshot.searchStartedAt > 0);
+    assert.equal(snapshot.searchEndsAt - snapshot.searchStartedAt, 120);
+    assert.equal(snapshot.starting, false, "pas de compte à rebours pendant la recherche");
+    assert.equal(h.quick.isStarting("ROOM01"), false);
+
+    await wait(60);
+    assert.equal(h.matches.length, 0);
+    await wait(120);
+    const states = a.socket.outbound.filter(item => item.event === "quick:ready-state").map(item => item.payload);
+    const countdown = states.find(item => item.starting);
+    assert.ok(countdown, "compte à rebours après la recherche");
+    assert.ok(countdown.deadline >= snapshot.searchEndsAt, "jamais avant la fin de la recherche");
+    assert.equal(h.matches.length, 1);
+  } finally {
+    h.quick.close();
+  }
+});
+
+test("recherche publique : un groupe complet n'attend pas la fin de la recherche", async () => {
+  const h = createHarness({ startDelayMs: 10, minSearchMs: 60_000, autoReady: true });
+  try {
+    for (const char of "abcdef") await h.join(char, char);
+    await wait(40);
+    assert.equal(h.matches.length, 1);
+    assert.equal(h.matches[0].length, 6);
+  } finally {
+    h.quick.close();
+  }
 });

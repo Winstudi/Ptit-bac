@@ -128,6 +128,20 @@ function cleanRoomChatAvatar(value) {
 // Salons Bombe : appartenance fournie par bomb-mode.js (salons séparés,
 // diffusés sur le canal « bomb:CODE »).
 let bombRoomMembership = null;
+// Règles par salon (recherche publique : pas de vocal, chat fermé pendant
+// le compte à rebours). Par défaut tout est permis.
+let roomPolicyFor = null;
+
+function roomPolicy(membership) {
+  try {
+    const policy = typeof roomPolicyFor === "function"
+      ? roomPolicyFor(membership.code, membership.channel)
+      : null;
+    return { voice: policy?.voice !== false, chat: policy?.chat !== false };
+  } catch {
+    return { voice: true, chat: true };
+  }
+}
 
 function roomChatMembership(socket, payload = {}) {
   const code = String(payload.code || "").trim().toUpperCase();
@@ -438,8 +452,9 @@ async function markRead(userId, friendId) {
   return q.rows;
 }
 
-function installChat(io, { bombMembership = null } = {}) {
+function installChat(io, { bombMembership = null, roomPolicy: policy = null } = {}) {
   bombRoomMembership = bombMembership;
+  roomPolicyFor = policy;
 
   // Chat éphémère du salon. Il est séparé du chat privé entre amis,
   // ne dépend pas de PostgreSQL et ne persiste aucun message.
@@ -449,6 +464,10 @@ function installChat(io, { bombMembership = null } = {}) {
       const membership = roomChatMembership(socket, payload);
       if (!membership) {
         return cb({ ok: false, error: "Tu n’es plus dans ce salon." });
+      }
+
+      if (!roomPolicy(membership).voice) {
+        return cb({ ok: false, error: "Le vocal est réservé aux salons privés." });
       }
 
       roomVoiceRemove(io, socket, false);
@@ -555,6 +574,10 @@ function installChat(io, { bombMembership = null } = {}) {
       const membership = roomChatMembership(socket, payload);
       if (!membership) {
         return cb({ ok: false, error: "Tu n’es plus dans ce salon." });
+      }
+
+      if (!roomPolicy(membership).chat) {
+        return cb({ ok: false, error: "Le chat est fermé : la partie va commencer." });
       }
 
       const content = cleanRoomChatText(payload.content);

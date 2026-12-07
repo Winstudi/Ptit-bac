@@ -47,13 +47,18 @@ const BOMB_LETTERS = "ABCDEFGHIJLMNOPRSTV".split("");
 const BOT_NAMES = ["Rex", "Luna", "Minto", "Kira", "Zeyko", "Nayo", "Panda", "Orion"];
 const BOT_AVATAR = "/avatar-bot.webp";
 
-// Partie publique (bouton Bombe de l'accueil) : recherche de joueurs pendant
-// quelques secondes ; les places restantes sont complétées par des bots qui
-// ressemblent à des joueurs, comme pour la partie rapide Classique.
-const QUICK_SEARCH_MIN_MS = 5_000;
-const QUICK_SEARCH_MAX_MS = 8_000;
+// Partie publique (bouton Bombe de l'accueil) :
+// 1. recherche de vrais joueurs pendant au moins QUICK_SEARCH_MIN_MS ;
+// 2. si besoin, complétion progressive par des bots qui ressemblent à des
+//    joueurs, jusqu'à la cible du salon (4 à 6) ;
+// 3. compte à rebours, puis lancement. 6 places au maximum.
+const QUICK_SEARCH_MIN_MS = 15_000;
+const QUICK_COUNTDOWN_MS = 3_200;
+const QUICK_BOT_STEP_MIN_MS = 700;
+const QUICK_BOT_STEP_MAX_MS = 1_500;
 const QUICK_TARGET_MIN = 4;
 const QUICK_TARGET_MAX = 6;
+const QUICK_MAX_PLAYERS = 6;
 const QUICK_BOT_NAMES = [
   "Léa", "Lucas", "Emma", "Hugo", "Inès", "Noah", "Lina", "Tom", "Jade", "Louis",
   "Mila", "Adam", "Zoé", "Nolan", "Lou", "Ethan", "Nina", "Sacha", "Aya", "Maël",
@@ -159,7 +164,8 @@ function createBombMode(io, {
   // moment du tirage : () => ({ categoryLevels, difficultyWeights }).
   difficultyConfig = null,
   // Niveau de progression du compte (affiché dans le salon).
-  levelFor = null
+  levelFor = null,
+  quickSearchMs = QUICK_SEARCH_MIN_MS
 } = {}) {
   let tierOf = null;
   let difficultyWeights = null;
@@ -192,16 +198,26 @@ function createBombMode(io, {
   }
 
   function publicState(room) {
+    const quick = room.mode === "quick";
     return {
       code: room.code,
       mode: room.mode,
-      quickStartsAt: room.quickStartsAt || 0,
+      // Recherche publique : heure serveur de début, durée minimale, et fin du
+      // compte à rebours (0 tant qu'il n'a pas commencé).
+      searchStartedAt: quick ? room.searchStartedAt || 0 : 0,
+      searchMinMs: quick ? quickSearchMs : 0,
+      countdownEndsAt: quick ? room.countdownEndsAt || 0 : 0,
+      quickStartsAt: quick ? room.countdownEndsAt || 0 : 0,
       phase: room.phase,
       hostId: room.hostId,
-      maxPlayers: MAX_PLAYERS,
+      maxPlayers: quick ? QUICK_MAX_PLAYERS : MAX_PLAYERS,
       minPlayers: MIN_PLAYERS,
       startLives: room.settings.lives,
-      settings: { ...room.settings },
+      // Partie publique : règles fixes réellement appliquées (mèche tirée
+      // entre 15 et 30 s, timer visible, toutes catégories à égalité).
+      settings: quick
+        ? { lives: START_LIVES, fuseSeconds: 0, fuseRange: [FUSE_MIN_MS / 1000, FUSE_MAX_MS / 1000], showTimer: true, difficulty: "mixed" }
+        : { ...room.settings },
       players: room.players.map(player => ({
         id: player.id,
         name: player.name,
@@ -512,6 +528,8 @@ function createBombMode(io, {
       room.hostId = humans[0].id;
     }
     emit(room);
+    // Recherche publique : un départ peut annuler le compte à rebours.
+    if (room.mode === "quick" && room.phase === "lobby") scheduleQuickFill(room);
   }
 
   function resetForRestart(room) {
@@ -539,7 +557,8 @@ function createBombMode(io, {
     const room = {
       code: newCode(),
       mode,
-      quickStartsAt: 0,
+      searchStartedAt: now(),
+      countdownEndsAt: 0,
       phase: "lobby",
       hostId: "",
       players: [],
@@ -588,7 +607,7 @@ function createBombMode(io, {
     if (room.phase !== "lobby" || room.players.length < MIN_PLAYERS) return false;
     clearTimers(room);
     room.phase = "playing";
-    room.quickStartsAt = 0;
+    room.countdownEndsAt = 0;
     room.winnerId = null;
     for (const item of room.players) {
       item.lives = room.settings.lives;
@@ -601,45 +620,92 @@ function createBombMode(io, {
     return true;
   }
 
-  /** Complète la partie publique avec des bots, puis la lance à l'heure prévue. */
+  /**
+   * Partie publique : recherche minimale, complétion progressive par des
+   * bots, puis compte à rebours et lancement. Tous les délais sont calculés
+   * depuis searchStartedAt : une arrivée ne relance pas la recherche.
+   */
+  function beginQuickCountdown(room) {
+    room.countdownEndsAt = now() + QUICK_COUNTDOWN_MS;
+    room.lastEvent = { type: "countdown", at: now() };
+    emit(room);
+  }
+
   function scheduleQuickFill(room) {
     if (room.fillTimer) clearTimer(room.fillTimer);
     room.fillTimer = null;
     if (room.mode !== "quick" || room.phase !== "lobby") return;
 
-    const remaining = room.quickStartsAt - now();
-    if (remaining <= 0) {
-      while (room.players.length < Math.max(MIN_PLAYERS, room.quickTarget)) addBot(room, true);
-      startGame(room);
+    // Compte à rebours en cours.
+    if (room.countdownEndsAt) {
+      if (room.players.length < MIN_PLAYERS) {
+        // Un joueur est parti : on reprend la recherche / complétion.
+        room.countdownEndsAt = 0;
+        emit(room);
+        return scheduleQuickFill(room);
+      }
+      room.fillTimer = setTimer(() => {
+        room.fillTimer = null;
+        if (room.mode !== "quick" || room.phase !== "lobby" || !room.countdownEndsAt) return;
+        if (room.players.length < MIN_PLAYERS) return scheduleQuickFill(room);
+        startGame(room);
+      }, Math.max(0, room.countdownEndsAt - now()));
       return;
     }
 
-    const missing = room.quickTarget - room.players.length;
-    // Les bots arrivent un par un pendant la recherche, pas tous d'un coup.
-    const step = missing > 0 ? Math.max(700, Math.floor(remaining / (missing + 1))) : remaining;
+    // Salon complet : plus rien à chercher.
+    if (room.players.length >= QUICK_MAX_PLAYERS) {
+      beginQuickCountdown(room);
+      return scheduleQuickFill(room);
+    }
+
+    // Recherche minimale de vrais joueurs.
+    const searchLeft = room.searchStartedAt + quickSearchMs - now();
+    if (searchLeft > 0) {
+      room.fillTimer = setTimer(() => {
+        room.fillTimer = null;
+        scheduleQuickFill(room);
+      }, searchLeft);
+      return;
+    }
+
+    // Assez de joueurs : on lance le compte à rebours, sinon un bot arrive.
+    if (room.players.length >= Math.max(MIN_PLAYERS, room.quickTarget)) {
+      beginQuickCountdown(room);
+      return scheduleQuickFill(room);
+    }
+
+    const step = QUICK_BOT_STEP_MIN_MS + crypto.randomInt(QUICK_BOT_STEP_MAX_MS - QUICK_BOT_STEP_MIN_MS + 1);
     room.fillTimer = setTimer(() => {
       room.fillTimer = null;
-      if (room.mode !== "quick" || room.phase !== "lobby") return;
-      if (room.players.length < room.quickTarget && room.quickStartsAt - now() > 600) {
+      if (room.mode !== "quick" || room.phase !== "lobby" || room.countdownEndsAt) return;
+      if (room.players.length < Math.min(QUICK_MAX_PLAYERS, Math.max(MIN_PLAYERS, room.quickTarget))) {
         addBot(room, true);
         emit(room);
       }
       scheduleQuickFill(room);
-    }, Math.min(step, remaining));
+    }, step);
   }
 
+  /**
+   * Salle publique à rejoindre : en recherche avec une place libre, ou en
+   * compte à rebours avec un bot qu'un vrai joueur peut remplacer.
+   */
   function openQuickRoom() {
     for (const room of rooms.values()) {
-      if (
-        room.mode === "quick" &&
-        room.phase === "lobby" &&
-        room.quickStartsAt - now() > 1_500 &&
-        room.players.length < MAX_PLAYERS
-      ) {
-        return room;
-      }
+      if (room.mode !== "quick" || room.phase !== "lobby") continue;
+      const hasBot = room.players.some(item => item.isBot);
+      if (!room.countdownEndsAt && (room.players.length < QUICK_MAX_PLAYERS || hasBot)) return room;
+      if (room.countdownEndsAt && room.countdownEndsAt - now() > 1_500 && hasBot) return room;
     }
     return null;
+  }
+
+  /** Règles du salon pour le vocal / chat (chat-hook.js). */
+  function roomPolicy(code) {
+    const room = rooms.get(cleanCode(code));
+    if (!room || room.mode !== "quick") return { voice: true, chat: true };
+    return { voice: false, chat: room.phase === "lobby" && !room.countdownEndsAt };
   }
 
   /** Salon privé : même règle que le Classique, tout le monde doit être prêt. */
@@ -698,15 +764,15 @@ function createBombMode(io, {
       leaveCurrent(socket);
       let room = openQuickRoom();
       if (room) {
-        // Un vrai joueur prend la place d'un bot si la salle est pleine.
-        if (room.players.length >= MAX_PLAYERS) {
+        // Un vrai joueur prend la place d'un bot si la salle est pleine ou
+        // déjà en compte à rebours.
+        if (room.players.length >= QUICK_MAX_PLAYERS || room.countdownEndsAt) {
           const bot = room.players.find(item => item.isBot);
           if (bot) room.players = room.players.filter(item => item !== bot);
         }
       } else {
         room = newRoom("quick");
         room.quickTarget = QUICK_TARGET_MIN + crypto.randomInt(QUICK_TARGET_MAX - QUICK_TARGET_MIN + 1);
-        room.quickStartsAt = now() + QUICK_SEARCH_MIN_MS + crypto.randomInt(QUICK_SEARCH_MAX_MS - QUICK_SEARCH_MIN_MS + 1);
       }
       const player = addPlayer(room, socket, who);
       if (!room.hostId) room.hostId = player.id;
@@ -857,6 +923,7 @@ function createBombMode(io, {
     rooms,
     publicState,
     hasRoom: code => rooms.has(String(code || "")),
+    roomPolicy,
     /** Invitation d'amis : salon privé ouvert dont l'invitant fait partie. */
     canInvite(walletToken, code) {
       const room = rooms.get(cleanCode(code));

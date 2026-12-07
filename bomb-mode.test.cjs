@@ -205,13 +205,16 @@ test("un joueur qui quitte en cours de partie est éliminé et l'autre gagne", a
   assert.equal(s.winnerId, created.playerId);
 });
 
-test("le bouton Bombe lance une recherche publique complétée par des bots", async () => {
+test("le bouton Bombe lance une recherche publique : 15 s de vrais joueurs, puis bots, puis compte à rebours", async () => {
   const h = harness();
   const alice = h.connect();
   const res = await alice.call("bomb:quick", { name: "Alice", avatar: "/a1.webp" });
   assert.equal(res.ok, true);
   assert.equal(res.state.mode, "quick");
-  assert.ok(res.state.quickStartsAt > 0);
+  assert.ok(res.state.searchStartedAt > 0);
+  assert.equal(res.state.searchMinMs, 15_000);
+  assert.equal(res.state.countdownEndsAt, 0);
+  assert.equal(res.state.maxPlayers, 6);
 
   // Un deuxième vrai joueur rejoint la même recherche.
   const bob = h.connect();
@@ -222,17 +225,106 @@ test("le bouton Bombe lance une recherche publique complétée par des bots", as
   assert.equal((await alice.call("bomb:start", { code: res.code, playerId: res.playerId })).ok, false);
   assert.equal((await alice.call("bomb:addBot", { code: res.code, playerId: res.playerId })).ok, false);
 
-  await h.advance(9_000);
-  const s = h.state();
-  assert.equal(s.phase, "playing");
+  // Aucun bot et aucun lancement pendant la recherche minimale.
+  await h.advance(14_900);
+  let s = h.state();
+  assert.equal(s.phase, "lobby");
+  assert.equal(s.players.length, 2, "pas de bot avant 15 s");
+  assert.equal(s.countdownEndsAt, 0);
+
+  // Les bots arrivent ensuite un par un.
+  await h.advance(1_600);
+  s = h.state();
+  assert.equal(s.players.length, 3, "un premier bot après la recherche");
+
+  // Puis compte à rebours (chat fermé), puis lancement.
+  for (let i = 0; i < 20 && !h.state().countdownEndsAt; i += 1) await h.advance(500);
+  s = h.state();
+  assert.ok(s.countdownEndsAt > s.serverNow, "compte à rebours affiché");
   assert.ok(s.players.length >= 4 && s.players.length <= 6, `${s.players.length} joueurs`);
+  assert.deepEqual(h.mode.roomPolicy(res.code), { voice: false, chat: false }, "chat fermé au compte à rebours");
+  await h.advance(3_300);
+  s = h.state();
+  assert.equal(s.phase, "playing");
   assert.ok(s.players.every(p => p.isBot === false), "les bots ne sont pas signalés en public");
   assert.equal(new Set(s.players.map(p => p.name)).size, s.players.length, "noms uniques");
+  assert.ok(s.fuseLit !== undefined && s.settings.difficulty === "mixed");
 
   // Une partie publique en cours n'accepte pas de nouveaux joueurs : nouvelle recherche.
   const carol = h.connect();
   const third = await carol.call("bomb:quick", { name: "Carol" });
   assert.notEqual(third.code, res.code);
+});
+
+test("recherche publique : assez de vrais joueurs, aucun bot ajouté", async () => {
+  const h = harness();
+  const sockets = [];
+  let code = "";
+  for (let i = 0; i < 6; i += 1) {
+    const socket = h.connect();
+    const res = await socket.call("bomb:quick", { name: `Joueur${i}` });
+    code = code || res.code;
+    assert.equal(res.code, code, "tous dans la même recherche");
+    sockets.push(socket);
+  }
+  // 6/6 : la recherche s'arrête tout de suite, compte à rebours sans bot.
+  const s = h.state();
+  assert.equal(s.players.length, 6);
+  assert.ok(s.countdownEndsAt > 0, "groupe complet : compte à rebours immédiat");
+  assert.ok(h.mode.rooms.get(code).players.every(p => !p.isBot));
+});
+
+test("recherche publique : chat ouvert pendant la recherche, vocal refusé", async () => {
+  const h = harness();
+  const alice = h.connect();
+  const res = await alice.call("bomb:quick", { name: "Alice" });
+  assert.deepEqual(h.mode.roomPolicy(res.code), { voice: false, chat: true });
+  // Salon privé : vocal et chat permis.
+  const bob = h.connect();
+  const priv = await bob.call("bomb:create", { name: "Bob" });
+  assert.deepEqual(h.mode.roomPolicy(priv.code), { voice: true, chat: true });
+});
+
+test("recherche publique : un départ pendant le compte à rebours l'annule si on passe sous 2 joueurs", async () => {
+  const h = harness();
+  const alice = h.connect();
+  const res = await alice.call("bomb:quick", { name: "Alice" });
+  const room = h.mode.rooms.get(res.code);
+  room.quickTarget = 2;
+  const bob = h.connect();
+  const joined = await bob.call("bomb:quick", { name: "Bob" });
+  await h.advance(15_100);
+  assert.ok(h.state().countdownEndsAt > 0, "2 vrais joueurs : compte à rebours sans bot");
+  assert.equal(h.state().players.length, 2);
+
+  await bob.call("bomb:leave", { code: res.code, playerId: joined.playerId });
+  let s = h.state();
+  assert.equal(s.countdownEndsAt, 0, "compte à rebours annulé");
+  assert.equal(s.phase, "lobby");
+
+  // La recherche reprend : un bot complète, puis nouveau compte à rebours.
+  for (let i = 0; i < 20 && !h.state().countdownEndsAt; i += 1) await h.advance(500);
+  s = h.state();
+  assert.equal(s.players.length, 2);
+  assert.ok(s.countdownEndsAt > 0);
+  await h.advance(3_300);
+  assert.equal(h.state().phase, "playing");
+});
+
+test("recherche publique : un vrai joueur remplace un bot pendant le compte à rebours", async () => {
+  const h = harness();
+  const alice = h.connect();
+  const res = await alice.call("bomb:quick", { name: "Alice" });
+  h.mode.rooms.get(res.code).quickTarget = 4;
+  for (let i = 0; i < 80 && !h.state().countdownEndsAt; i += 1) await h.advance(500);
+  const before = h.state();
+  assert.equal(before.players.length, 4);
+  const bob = h.connect();
+  const joined = await bob.call("bomb:quick", { name: "Bob" });
+  assert.equal(joined.code, res.code);
+  const room = h.mode.rooms.get(res.code);
+  assert.equal(room.players.length, 4, "le bot cède sa place");
+  assert.equal(room.players.filter(p => !p.isBot).length, 2);
 });
 
 test("un code de salon privé Bombe ne donne pas accès à une partie publique", async () => {
@@ -393,7 +485,8 @@ test("partie publique Bombe : inchangée (mèche aléatoire 15–30 s, aucun ré
   const res = await alice.call("bomb:quick", { name: "Alice" });
   assert.equal((await alice.call("bomb:updateSettings", { code: res.code, playerId: res.playerId, lives: 5 })).ok, false);
   assert.equal((await alice.call("bomb:setReady", { code: res.code, playerId: res.playerId, ready: true })).ok, false);
-  await h.advance(12_000);
+  for (let i = 0; i < 80 && h.state().phase !== "playing"; i += 1) await h.advance(500);
+  await h.advance(2_500); // première bombe
   const s = h.state();
   assert.equal(s.phase, "playing");
   assert.ok(s.fuseMs >= 15_000 && s.fuseMs <= 30_000);

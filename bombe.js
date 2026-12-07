@@ -114,6 +114,7 @@
     root = null;
     document.documentElement.classList.remove("ptb-bomb-open");
     window.PtitBacPrivateLobby?.closeInvite?.();
+    window.PtitBacPublicSearch?.destroy?.();
     try { window.PtitBacRoomComms?.sync?.(); } catch {}
   }
 
@@ -176,50 +177,61 @@
     root.querySelectorAll("[data-pbb-gems]").forEach(node => { node.textContent = formatCount(money.gems); });
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Recherche publique : composant commun avec le Classique              */
+  /* (public-search-v1.js), configuré avec les règles Bombe réelles.      */
+
+  function bombPublicConfig() {
+    const settings = state.settings || {};
+    const range = Array.isArray(settings.fuseRange) ? settings.fuseRange : null;
+    const difficulty = settings.difficulty === "mixed"
+      ? "Mixte"
+      : ({ beginner: "Débutant", medium: "Moyen", hard: "Difficile" })[settings.difficulty] || "Mixte";
+    const mine = state.players.find(player => player.id === me.playerId);
+    return {
+      variant: "bomb",
+      code: state.code,
+      modeLabel: "BOMBE",
+      maxPlayers: Number(state.maxPlayers) || 6,
+      serverOffsetMs: clockOffset,
+      searchStartedAt: Number(state.searchStartedAt) || 0,
+      searchMinMs: Number(state.searchMinMs) || 0,
+      countdownEndsAt: Number(state.countdownEndsAt) || 0,
+      players: state.players.map(player => ({
+        id: player.id,
+        name: player.name,
+        avatarHtml: avatar(player),
+        avatarKey: player.avatar || "",
+        isSelf: player.id === me.playerId,
+        connected: player.connected !== false
+      })),
+      settings: [
+        { key: "lives", label: "Nombre de vies", icon: "/heart.png", value: String(Number(settings.lives) || Number(state.startLives) || 3) },
+        { key: "fuse", label: "Temps", icon: "/lobby-clock.png", value: range ? `${range[0]} à ${range[1]} s` : `${Number(settings.fuseSeconds) || 20} s` },
+        { key: "showTimer", label: "Affichage du timer", icon: window.PtitBacPrivateLobby?.icons?.eye || "/info.png", value: settings.showTimer === false ? "Non" : "Oui", valueClass: "is-green" },
+        { key: "difficulty", label: "Difficulté", icon: "/difficulty.png", value: difficulty, valueClass: "is-green" }
+      ],
+      chat: {
+        code: state.code,
+        playerId: me.playerId,
+        name: mine?.name || "Joueur",
+        avatar: mine?.avatar || ""
+      }
+    };
+  }
+
   function renderQuickLobby() {
-    const offset = Number(state.serverNow || Date.now()) - Date.now();
-    const seconds = () => Math.max(0, Math.ceil((Number(state.quickStartsAt || 0) - (Date.now() + offset)) / 1000));
-    const slots = Array.from({ length: 6 }, (_, index) => state.players[index]);
-
-    mount().innerHTML = `
-      <main class="pbb-screen pbb-lobby pbb-quick">
-        ${header()}
-        <section class="pbb-search">
-          <div class="pbb-search-bomb">
-            <img src="/bombe-bomb.png" alt="">
-            <span class="pbb-search-ring" aria-hidden="true"></span>
-          </div>
-          <h1>Recherche de joueurs…</h1>
-          <p id="pbbQuickTimer">La partie commence dans <b>${seconds()}</b> s</p>
-        </section>
-        <ul class="pbb-lobby-list pbb-quick-list">
-          ${slots.map(player => player ? `
-            <li class="pbb-lobby-player is-in">
-              <span class="pbb-lobby-avatar">${avatar(player)}</span>
-              <strong>${esc(player.name)}${player.id === me.playerId ? " <small>Toi</small>" : ""}</strong>
-            </li>` : `
-            <li class="pbb-lobby-player is-empty is-searching">
-              <span class="pbb-lobby-avatar"><span class="pbb-spinner"></span></span>
-              <strong>Recherche…</strong>
-            </li>`).join("")}
-        </ul>
-        <ol class="pbb-rules pbb-rules-compact">
-          <li><b>💣</b><span>Réponds avec la lettre et la catégorie pour passer la bombe.</span></li>
-          <li><b>❤️</b><span>3 vies : la mèche est secrète, ne garde pas la bombe trop longtemps !</span></li>
-        </ol>
-        <section class="pbb-lobby-actions">
-          <button class="pbb-secondary" id="pbbCancel" type="button">Annuler la recherche</button>
-        </section>
-      </main>`;
-
-    root.querySelector("#pbbBack").onclick = leave;
-    root.querySelector("#pbbCancel").onclick = leave;
-    clearInterval(countdownTimer);
-    countdownTimer = setInterval(() => {
-      const label = root?.querySelector("#pbbQuickTimer b");
-      if (!label || state?.phase !== "lobby") return clearInterval(countdownTimer);
-      label.textContent = String(seconds());
-    }, 250);
+    const search = window.PtitBacPublicSearch;
+    const cfg = bombPublicConfig();
+    // Mise à jour en place : la bombe et les emplacements gardent leur animation.
+    if (root?.isConnected && search.isMounted("bomb", state.code)) {
+      search.update(cfg);
+      return;
+    }
+    mount().innerHTML = search.markup(cfg);
+    root.classList.remove("has-plv4");
+    root.classList.add("has-pubq");
+    search.mount(root.querySelector("main.pubq"), cfg, { onBack: leave });
   }
 
   /* ------------------------------------------------------------------ */
@@ -322,6 +334,7 @@
     const lobby = window.PtitBacPrivateLobby;
     const cfg = bombPrivateConfig();
     mount().innerHTML = lobby.markup(cfg);
+    root.classList.remove("has-pubq");
     root.classList.add("has-plv4");
     lobby.bind(root.querySelector("main.plv4"), cfg, {
       onBack: leave,
@@ -772,7 +785,7 @@
   function render() {
     if (!state) return unmount();
     if (state.phase === "lobby") return renderLobby();
-    root?.classList.remove("has-plv4");
+    root?.classList.remove("has-plv4", "has-pubq");
     window.PtitBacPrivateLobby?.closeInvite?.();
     try { window.PtitBacRoomComms?.sync?.(); } catch {}
     clearInterval(countdownTimer);

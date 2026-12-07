@@ -124,7 +124,15 @@ require("./friends-hook.js")(io, {
   isBusy: token => hasActiveRoom(token)
 });
 require("./chat-hook.js")(io, {
-  bombMembership: (socket, payload) => bombMode.membership(socket, payload)
+  bombMembership: (socket, payload) => bombMode.membership(socket, payload),
+  // Recherche publique : pas de vocal, et chat fermé dès le compte à rebours.
+  roomPolicy: (code, channel) => {
+    if (String(channel || "").startsWith("bomb:")) return bombMode.roomPolicy(code);
+    const room = rooms.get(String(code || "").toUpperCase());
+    if (!room || room.mode !== "quick") return { voice: true, chat: true };
+    const locked = room.phase !== "lobby" || !!room.economyStartPending || quickMatch.isStarting(room.code);
+    return { voice: false, chat: !locked };
+  }
 });
 require("./player-report-hook.js")(io);
 require("./admin-hook.js")(io);
@@ -132,7 +140,7 @@ require("./reward-chests-hook.js")(io);
 
 const PORT = process.env.PORT || 3000;
 const BUILD_VERSION = require("./package.json").version;
-const SOURCE_RELEASE = "1.56.0-stable";
+const SOURCE_RELEASE = "1.57.0-stable";
 const IS_RENDER = String(process.env.RENDER || "").toLowerCase() === "true";
 const RENDER_GIT_COMMIT = String(process.env.RENDER_GIT_COMMIT || "").trim();
 const PROCESS_STARTED_AT = Date.now();
@@ -345,6 +353,14 @@ const BOT_AI_TIMEOUT_MS = Math.max(
 );
 const PUBLIC_MATCHMAKING_BOTS_ENABLED =
   String(process.env.PUBLIC_MATCHMAKING_BOTS_ENABLED || "true").toLowerCase() !== "false";
+// Recherche publique : durée minimale pendant laquelle on attend de vrais
+// joueurs avant de compléter avec des bots et de lancer le compte à rebours.
+const PUBLIC_SEARCH_MIN_MS = publicBotEngine.clampInteger(
+  process.env.PUBLIC_SEARCH_MIN_MS,
+  5000,
+  60000,
+  15000
+);
 const PUBLIC_MATCHMAKING_BOT_DELAY_MS = publicBotEngine.clampInteger(
   process.env.PUBLIC_MATCHMAKING_BOT_DELAY_MS,
   3000,
@@ -1815,6 +1831,10 @@ function publicRoom(room, viewerPlayerId = null) {
     serverNow: Date.now(),
     code: room.code,
     mode: room.mode || "private",
+    // Recherche publique : début de la recherche (heure serveur) et durée
+    // minimale avant complétion par des bots / compte à rebours.
+    searchStartedAt: room.mode === "quick" ? Number(room.createdAt) || 0 : 0,
+    searchMinMs: room.mode === "quick" ? PUBLIC_SEARCH_MIN_MS : 0,
     economyEnabled: isEconomyMode(room.mode),
     progressionEnabled: isEconomyMode(room.mode),
     quickJoinable: isPublicRoomDiscoverable(room),
@@ -4262,12 +4282,18 @@ function scheduleMatchmakingBotFill(room) {
     return;
   }
 
+  // Recherche publique : aucun bot avant la fin de la recherche minimale,
+  // comptée depuis l'ouverture du salon (pas depuis la dernière arrivée).
+  const delay = room.mode === "quick"
+    ? Math.max(500, Number(room.createdAt || Date.now()) + PUBLIC_SEARCH_MIN_MS - Date.now())
+    : PUBLIC_MATCHMAKING_BOT_DELAY_MS;
+
   const timer = setTimeout(() => {
     publicBotFillTimers.delete(room.code);
     const current = rooms.get(room.code);
     if (current !== room || !publicBotEngine.shouldFillRoom(current)) return;
     addMatchmakingBot(current);
-  }, PUBLIC_MATCHMAKING_BOT_DELAY_MS);
+  }, delay);
 
   timer.unref?.();
   publicBotFillTimers.set(room.code, timer);
@@ -4287,6 +4313,9 @@ function findPublicLobbyForQuick(walletToken) {
 
 const quickMatch = require("./quick-match-v2.js")({
   io,
+  minSearchMs: PUBLIC_SEARCH_MIN_MS,
+  maxGroupSize: 6,
+  autoReady: true,
   participantCount(entries) {
     const code = entries.find(entry => entry.code)?.code;
     const room = getRoom(code);
