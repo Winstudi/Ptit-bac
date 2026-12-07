@@ -271,7 +271,11 @@ html.ptb-bomb-open body { overflow: hidden; }
 }
 .pbb-core-rings { width: 100%; height: 100%; overflow: visible; }
 .pbb-core-rings circle:not([fill]), .pbb-core-rings path { fill: none; }
-.pbb-deco-spin { transform-origin: 50px 50px; transform-box: view-box; animation: pbb-spin 60s linear infinite; }
+/* Continuité : chaque animation décorative démarre « dans le passé » de
+   --deco-t secondes (horloge commune posée par bombe.js). Un décor recréé à
+   chaque changement de joueur reprend donc exactement où il en était. */
+.pbb-core { --deco-t: 0; }
+.pbb-deco-spin { transform-origin: 50px 50px; transform-box: view-box; animation: pbb-spin 60s linear infinite; animation-delay: calc(var(--deco-t) * -1s); }
 .pbb-deco-spin.is-slow { animation-duration: 90s; }
 .pbb-deco-spin.is-reverse { animation-duration: 48s; animation-direction: reverse; }
 .pbb-deco-ticks { stroke: rgba(160, 120, 255, .55); stroke-width: 1.6; stroke-dasharray: .6 3.3; }
@@ -279,8 +283,8 @@ html.ptb-bomb-open body { overflow: hidden; }
 .pbb-deco-segments { stroke: rgba(132, 92, 255, .75); stroke-width: 2.2; stroke-dasharray: 9 5.1; opacity: .55; }
 .pbb-deco-arc { stroke: #b48cff; stroke-width: 1.3; stroke-linecap: round; filter: drop-shadow(0 0 1.5px #b48cff); opacity: .85; }
 .pbb-deco-arc.is-pink { stroke: #ff5ad8; stroke-width: 1.6; filter: drop-shadow(0 0 2px #ff5ad8); }
-.pbb-deco-inner { stroke: rgba(150, 110, 255, .5); stroke-width: .7; animation: pbb-breathe 3.2s ease-in-out infinite; }
-.pbb-deco-dots circle { fill: #d9c6ff; filter: drop-shadow(0 0 1.2px #b48cff); animation: pbb-twinkle 2.8s ease-in-out infinite; }
+.pbb-deco-inner { stroke: rgba(150, 110, 255, .5); stroke-width: .7; animation: pbb-breathe 3.2s ease-in-out infinite; animation-delay: calc(var(--deco-t) * -1s); }
+.pbb-deco-dots circle { fill: #d9c6ff; filter: drop-shadow(0 0 1.2px #b48cff); animation: pbb-twinkle 2.8s ease-in-out infinite; animation-delay: calc((var(--deco-t) - var(--o, 0)) * -1s); }
 
 /* Anneau de compte à rebours : jaune orangé, suit le vrai chronomètre */
 .pbb-timer-track { stroke: rgba(255, 190, 60, .14); stroke-width: 2.6; }
@@ -297,13 +301,14 @@ html.ptb-bomb-open body { overflow: hidden; }
   position: absolute; width: 3px; height: 3px; border-radius: 50%;
   background: #e2d4ff; box-shadow: 0 0 5px #b48cff;
   opacity: 0; animation: pbb-mote 6s ease-in-out infinite;
+  animation-delay: calc((var(--deco-t) - var(--o, 0)) * -1s);
 }
-.pbb-motes i:nth-child(1) { left: 18%; top: 62%; animation-delay: 0s; }
-.pbb-motes i:nth-child(2) { left: 78%; top: 30%; animation-delay: 1s; }
-.pbb-motes i:nth-child(3) { left: 30%; top: 22%; animation-delay: 2s; background: #ffb3ec; }
-.pbb-motes i:nth-child(4) { left: 70%; top: 74%; animation-delay: 3s; }
-.pbb-motes i:nth-child(5) { left: 12%; top: 40%; animation-delay: 4s; background: #ffe08a; }
-.pbb-motes i:nth-child(6) { left: 86%; top: 56%; animation-delay: 5s; }
+.pbb-motes i:nth-child(1) { --o: 0; left: 18%; top: 62%; }
+.pbb-motes i:nth-child(2) { --o: 1; left: 78%; top: 30%; }
+.pbb-motes i:nth-child(3) { --o: 2; left: 30%; top: 22%; background: #ffb3ec; }
+.pbb-motes i:nth-child(4) { --o: 3; left: 70%; top: 74%; }
+.pbb-motes i:nth-child(5) { --o: 4; left: 12%; top: 40%; background: #ffe08a; }
+.pbb-motes i:nth-child(6) { --o: 5; left: 86%; top: 56%; }
 
 /* Bombe : le corps est exactement au centre de l'arène (illustration
    inchangée). Aucune rotation ni balancement : seule la lueur pulse. */
@@ -314,7 +319,7 @@ html.ptb-bomb-open body { overflow: hidden; }
   z-index: 4;
   transition: opacity .12s;
 }
-.pbb-bomb { display: block; width: 100%; height: auto; animation: pbb-glow 2.2s ease-in-out infinite; }
+.pbb-bomb { display: block; width: 100%; height: auto; animation: pbb-glow 2.2s ease-in-out infinite; animation-delay: calc(var(--deco-t, 0) * -1s); }
 .pbb-bomb-wrap.is-checking .pbb-bomb { animation-duration: .9s; }
 .pbb-bomb-wrap.is-gone { opacity: 0; }
 .pbb-bomb-wrap:not(.is-lit) .pbb-fuse { opacity: 0; }
@@ -378,6 +383,19 @@ html.ptb-bomb-open body { overflow: hidden; }
   animation: pbb-burst var(--d) cubic-bezier(.15,.7,.3,1) forwards;
 }
 
+/* Nuage de fumée : gris teinté de violet, se disperse et s'efface */
+.pbb-smoke { position: absolute; left: 0; top: 0; }
+.pbb-smoke i {
+  position: absolute;
+  left: calc(var(--z) / -2); top: calc(var(--z) / -2);
+  width: var(--z); height: var(--z); border-radius: 50%;
+  background: radial-gradient(circle at 40% 38%, rgba(214, 206, 232, .95) 0%, rgba(150, 134, 190, .88) 40%, rgba(96, 80, 140, .55) 60%, rgba(84, 70, 120, 0) 74%);
+  filter: blur(2px);
+  opacity: 0;
+  animation: pbb-smoke var(--d) cubic-bezier(.2,.6,.35,1) forwards;
+  animation-delay: var(--w);
+}
+
 /* Cartes : grisé TEMPORAIRE pendant l'explosion ≠ élimination DÉFINITIVE */
 .pbb-seat, .pbb-seat .pbb-seat-avatar img { transition: filter .35s ease, opacity .35s ease, border-color .35s ease, box-shadow .35s ease, background-color .35s ease; }
 .pbb-seat.is-hit { border-color: rgba(150, 140, 180, .55); box-shadow: 0 0 4px rgba(120, 110, 150, .3); background: rgba(30, 28, 48, .96); }
@@ -405,8 +423,10 @@ html.ptb-bomb-open body { overflow: hidden; }
 }
 .pbb-orbit.is-hidden { opacity: 0; }
 .pbb-arrow {
-  position: absolute; left: 50%; top: 16.5%;
-  width: 15%; height: auto;
+  /* Queue juste après l'anneau jaune (~13 % du centre), pointe à ~25 % :
+     elle reste dans la zone centrale et ne touche jamais les cartes. */
+  position: absolute; left: 50%; top: 24%;
+  width: 9.6%; height: auto;
   transform: translateX(-50%);
   filter: drop-shadow(0 0 5px rgba(255, 190, 40, .75));
 }
@@ -515,12 +535,13 @@ html.ptb-bomb-open body { overflow: hidden; }
 @keyframes pbb-flash { 0% { transform: scale(.3); opacity: 1; } 100% { transform: scale(1.25); opacity: 0; } }
 @keyframes pbb-wave { 0% { transform: scale(.2); opacity: 1; } 100% { transform: scale(1.9); opacity: 0; } }
 @keyframes pbb-core-blast { 0% { transform: scale(.4); opacity: 1; } 60% { transform: scale(1.2); opacity: .9; } 100% { transform: scale(1.5); opacity: 0; } }
+@keyframes pbb-smoke { 0% { transform: translate(0, 0) scale(.35); opacity: 0; } 15% { opacity: 1; } 55% { opacity: .85; } 100% { transform: translate(var(--dx), var(--dy)) scale(1.7); opacity: 0; } }
 @keyframes pbb-burst { 0% { transform: translate(0, 0) scale(1); opacity: 1; } 100% { transform: translate(var(--dx), var(--dy)) scale(.2); opacity: 0; } }
 @keyframes pbb-spin { to { transform: rotate(360deg); } }
 
 @media (prefers-reduced-motion: reduce) {
   .pbb-bomb, .pbb-entry-bomb, .pbb-search-bomb img { animation: none; }
-  .pbb-spark, .pbb-ember, .pbb-motes { display: none; }
+  .pbb-spark, .pbb-ember, .pbb-motes, .pbb-smoke { display: none; }
   .pbb-deco-spin, .pbb-flame { animation: none; }
   .pbb-game.is-exploding .pbb-arena { animation: none; }
 }

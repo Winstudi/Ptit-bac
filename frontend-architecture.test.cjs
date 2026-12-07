@@ -530,3 +530,17 @@ test("mode Bombe : anneau sur le vrai chronomètre et explosion jouée une seule
   assert.match(js, /pbb-out-tag/);
   assert.doesNotMatch(read("bombe.css"), /pbb-wobble|\.pbb-bomb[^{]*\{[^}]*rotate/);
 });
+
+test("mode Bombe : décor continu entre les tours, fumée d'explosion, flèche près de la bombe", () => {
+  const js = read("bombe.js");
+  const css = read("bombe.css");
+  // Les animations décoratives sont calées sur une horloge commune.
+  assert.match(js, /--deco-t:\$\{decoClock\(\)\}/);
+  for (const rule of [".pbb-deco-spin {", ".pbb-deco-inner {", ".pbb-deco-dots circle {"]) {
+    const block = css.slice(css.indexOf(rule), css.indexOf("}", css.indexOf(rule)));
+    assert.match(block, /animation-delay: calc\(/, `${rule} doit suivre l'horloge commune`);
+  }
+  assert.match(js, /class="pbb-smoke"/);
+  assert.match(css, /@keyframes pbb-smoke/);
+  assert.match(css, /\.pbb-arrow \{[\s\S]*?top: 24%;[\s\S]*?width: 9\.6%;/);
+});

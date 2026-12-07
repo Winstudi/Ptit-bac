@@ -328,6 +328,9 @@
   /* ------------------------------------------------------------------ */
   /* Anneau du compte à rebours (chronomètre réel du serveur)            */
 
+  // Horloge commune des animations décoratives (secondes depuis l'ouverture).
+  const decoClock = () => (performance.now() / 1000).toFixed(3);
+
   const TIMER_RADIUS = 23;                       // en unités du SVG central
   const TIMER_LENGTH = 2 * Math.PI * TIMER_RADIUS;
   let clockOffset = 0;                           // heure serveur - heure locale
@@ -392,9 +395,17 @@
       const rad = angle * Math.PI / 180;
       particles += `<i style="--dx:${(Math.cos(rad) * distance).toFixed(1)}px;--dy:${(Math.sin(rad) * distance).toFixed(1)}px;--c:${colors[i % colors.length]};--s:${(4 + Math.random() * 5).toFixed(1)}px;--d:${(380 + Math.random() * 260).toFixed(0)}ms"></i>`;
     }
-    boom.innerHTML = `<span class="pbb-explosion-flash"></span><span class="pbb-explosion-wave"></span><span class="pbb-explosion-core"></span>${particles}`;
+    // Nuage de fumée juste après le flash, qui se disperse et s'efface.
+    let smoke = "";
+    for (let i = 0; i < 11; i += 1) {
+      const angle = (360 / 11) * i + Math.random() * 30;
+      const rad = angle * Math.PI / 180;
+      const spread = 10 + Math.random() * 16;
+      smoke += `<i style="--dx:${(Math.cos(rad) * spread).toFixed(1)}px;--dy:${(Math.sin(rad) * spread - 14 - Math.random() * 10).toFixed(1)}px;--z:${(34 + Math.random() * 22).toFixed(0)}px;--d:${(900 + Math.random() * 300).toFixed(0)}ms;--w:${(40 + Math.random() * 80).toFixed(0)}ms"></i>`;
+    }
+    boom.innerHTML = `<span class="pbb-smoke">${smoke}</span><span class="pbb-explosion-flash"></span><span class="pbb-explosion-wave"></span><span class="pbb-explosion-core"></span>${particles}`;
     arena.appendChild(boom);
-    setTimeout(() => boom.remove(), BLAST_MS + 200);
+    setTimeout(() => boom.remove(), 1500);
   }
 
   function playExplosion() {
@@ -512,7 +523,7 @@
         <section class="pbb-arena" style="--seat:${size}%" aria-label="Joueurs">
           <div class="pbb-ring" aria-hidden="true"></div>
           ${seats}
-          <div class="pbb-core" aria-hidden="true">
+          <div class="pbb-core" aria-hidden="true" style="--deco-t:${decoClock()}">
             <svg class="pbb-core-rings" viewBox="0 0 100 100">
               <defs>
                 <radialGradient id="pbbCoreGlow" cx="50%" cy="50%" r="50%">
@@ -539,7 +550,7 @@
               <g class="pbb-deco-dots">
                 ${Array.from({ length: 12 }, (_, i) => {
                   const a = (i * 30 - 90) * Math.PI / 180;
-                  return `<circle cx="${(50 + 42 * Math.cos(a)).toFixed(2)}" cy="${(50 + 42 * Math.sin(a)).toFixed(2)}" r="${i % 3 === 0 ? 1.1 : .7}" style="animation-delay:${(i * 0.23).toFixed(2)}s"/>`;
+                  return `<circle cx="${(50 + 42 * Math.cos(a)).toFixed(2)}" cy="${(50 + 42 * Math.sin(a)).toFixed(2)}" r="${i % 3 === 0 ? 1.1 : .7}" style="--o:${(i * 0.23).toFixed(2)}"/>`;
                 }).join("")}
               </g>
               <g class="pbb-timer ${state.fuseEndsAt ? "" : "is-empty"}">
@@ -554,7 +565,7 @@
           <div class="pbb-orbit ${holder ? "" : "is-hidden"}" aria-hidden="true">
             <img class="pbb-arrow" src="/bombe-arrow.png" alt="">
           </div>
-          <div class="pbb-bomb-wrap ${state.checking ? "is-checking" : ""} ${phase === "impact" ? "is-gone" : ""} ${state.fuseEndsAt ? "is-lit" : ""}">
+          <div style="--deco-t:${decoClock()}" class="pbb-bomb-wrap ${state.checking ? "is-checking" : ""} ${phase === "impact" ? "is-gone" : ""} ${state.fuseEndsAt ? "is-lit" : ""}">
             <img class="pbb-bomb" src="/bombe-bomb.png" alt="Bombe">
             <span class="pbb-fuse" aria-hidden="true">
               <i class="pbb-flame-outer"></i>
