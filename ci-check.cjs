@@ -282,7 +282,7 @@ function checkDeploymentReliability() {
     "Démarrage P'tit Bac refusé",
     "startApplication()",
     'VALIDATION_ENGINE_VERSION = "v3.0.0"',
-    'SOURCE_RELEASE = "1.57.1-stable"'
+    'SOURCE_RELEASE = "1.58.0-stable"'
   ]) {
     if (!server.includes(marker)) {
       fail(`fiabilité déploiement absente de server.js: ${marker}`);

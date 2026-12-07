@@ -635,3 +635,21 @@ test("recherche publique V1 : composant commun, chat écrit sans vocal, paramèt
   // Classique : lettres, pas de bombe.
   assert.match(search, /cfg\.variant === "bomb" \? bombArt\(\) : lettersArt\(\)/);
 });
+
+test("choix des catégories V3 : même logique (événements serveur), nouveau rendu", () => {
+  const salons = read("category-selection-v2.js");
+  // Actions réservées au joueur désigné, validées côté serveur.
+  assert.match(salons, /const host = !!user && user\.id === state\.categoryChooserPlayerId/);
+  assert.match(salons, /"game:rerollCategories"/);
+  assert.match(salons, /"game:confirmCategories"/);
+  assert.match(salons, /requestId/, "clé anti double débit");
+  // Nouveau rendu : étapes, joueur désigné, relance à prix réel.
+  assert.match(salons, /class="screen catv3/);
+  assert.match(salons, /<b>1<\/b><span>Catégories<\/span>[\s\S]*<b>2<\/b><span>Lettre<\/span>[\s\S]*<b>3<\/b><span>Manche<\/span>/);
+  assert.match(salons, /de décider !/);
+  assert.match(salons, /Il te manque \$\{missingCoins\} pièce/);
+  assert.match(salons, /\$\{categoryRerollCost\}/);
+  // Points d'accroche conservés.
+  assert.match(salons, /cat-existing-chooser-avatar/);
+  assert.match(fs.readFileSync(path.join(root, "app.js"), "utf8"), /\.cat-v2,\.catv3,/);
+});

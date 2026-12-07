@@ -2754,10 +2754,6 @@
     renderForfeitWinScreen(payload);
   });
 
-  function categoryDecorLetters() {
-    return "";
-  }
-
   function categoryExitMenu() {
     if (!categoryExitMenuOpen) return "";
 
@@ -2783,24 +2779,6 @@
       </div>`;
   }
 
-  function categoryCoinPill(value, extra = "") {
-    return `
-      <span class="cat-v2-coin-pill ${extra}">
-        <img src="/coin.png" alt="">
-        <strong>${Number(value || 0)}</strong>
-      </span>
-    `;
-  }
-
-  function categoryCard(category, index) {
-    return `
-      <article class="category-pick-card cat-v2-card" style="--pick-index:${index}">
-        <span class="category-pick-icon cat-v2-icon">${categoryIcon(category)}</span>
-        <strong>${escapeHtml(category)}</strong>
-      </article>
-    `;
-  }
-
   function categoryChooserAvatar(player) {
     const raw = String(player?.avatar || "").trim();
     const seed = player?.id || player?.name || raw || "category-chooser";
@@ -2810,25 +2788,6 @@
     }
 
     return "/a1.webp";
-  }
-
-  function categoryChooserCard(player) {
-    const name = String(player?.name || "Un joueur");
-    const avatar = categoryChooserAvatar(player);
-
-    return `
-      <section class="cat-existing-chooser" data-chooser-id="${escapeHtml(String(player?.id || ""))}" role="status">
-        <div class="cat-existing-chooser-avatar">
-          <img src="${escapeHtml(avatar)}" alt="" draggable="false">
-        </div>
-
-        <div class="cat-existing-chooser-copy">
-          <small>C’est à</small>
-          <strong>${escapeHtml(name)}</strong>
-          <span>de choisir les catégories</span>
-        </div>
-      </section>
-    `;
   }
 
   let lastDraw = "";
@@ -2853,67 +2812,88 @@
     }
     const reveal = drawKey !== lastDraw;
     lastDraw = drawKey;
-    const categoryCountClass =
-      categories.length >= 9 ? "cat-v2-many" :
-      categories.length >= 7 ? "cat-v2-medium" : "cat-v2-normal";
+
+    const rows = Math.max(1, Math.ceil(categories.length / 3));
+    const chooserName = chooser ? String(chooser.name || "Un joueur") : "un joueur";
 
     setScreen(`
-      <main class="screen category-pick-screen cat-v2 cat-prototype ${categoryCountClass} ${reveal ? "cat-reveal" : ""}">
-        <div class="cat-v2-glow glow-a"></div>
-        <div class="cat-v2-glow glow-b"></div>
-        ${categoryDecorLetters()}
+      <main class="screen catv3 ${reveal ? "is-reveal" : ""}" style="--rows:${rows}" data-count="${categories.length}">
+        <div class="catv3-decor" aria-hidden="true">
+          <span class="catv3-tile is-a">A</span><span class="catv3-tile is-b">B</span>
+          <i class="catv3-ray is-1"></i><i class="catv3-ray is-2"></i><i class="catv3-ray is-3"></i><i class="catv3-ray is-4"></i>
+        </div>
 
-        <header class="category-pick-header cat-v2-top">
+        <header class="catv3-header">
           ${user
-            ? `<button class="pregame-return-btn cat-v2-back" id="returnLobbyCategoriesBtn" type="button" aria-label="Retour au salon">
-                <img src="/lobby-exit.png" alt="">
+            ? `<button class="catv3-back" id="returnLobbyCategoriesBtn" type="button" aria-label="Quitter la partie">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H6m5-6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </button>`
-            : `<span class="pregame-return-spacer cat-v2-back-spacer"></span>`}
-
-          <img class="cat-brand" src="/ptitbac.logo.png" alt="P’tit Bac" width="62" height="52">
-          ${categoryCoinPill(balance, "cat-v2-balance")}
+            : `<span class="catv3-back-spacer"></span>`}
+          <div class="catv3-brand">
+            <img src="/ptitbac.logo.png" alt="P’tit Bac" draggable="false">
+            <span class="catv3-mode">CLASSIQUE</span>
+          </div>
+          <span class="catv3-coins" aria-label="${balance} pièces">
+            <img src="/coin.png" alt="" draggable="false"><strong>${balance}</strong>
+          </span>
         </header>
 
-        <nav class="cat-steps" aria-label="Étapes de préparation">
-          <span aria-current="step">Catégories</span><i aria-hidden="true">•</i>
-          <span>Lettre</span><i aria-hidden="true">•</i><span>À vous de jouer</span>
-        </nav>
-        <section class="category-pick-copy cat-v2-copy">
-          <p>${categories.length} catégories <b>•</b> Niveau ${difficultyLabel(state.categoryDifficulty)}</p>
+        <ol class="catv3-steps" aria-label="Étapes de préparation">
+          <li class="is-current" aria-current="step"><b>1</b><span>Catégories</span></li>
+          <li><b>2</b><span>Lettre</span></li>
+          <li><b>3</b><span>Manche</span></li>
+        </ol>
+
+        <section class="catv3-title">
+          <h1>Choix des catégories</h1>
+          <p>${categories.length} catégories tirées</p>
         </section>
 
-        ${categoryChooserCard(chooser)}
+        <section class="catv3-chooser ${host ? "is-me" : ""}" data-chooser-id="${escapeHtml(String(chooser?.id || ""))}" role="status">
+          <div class="catv3-chooser-avatar cat-existing-chooser-avatar">
+            <img src="${escapeHtml(categoryChooserAvatar(chooser))}" alt="" draggable="false">
+          </div>
+          <img class="catv3-crown" src="/admin-crown.png" alt="" draggable="false">
+          <div class="catv3-chooser-copy">
+            <small>C’est à</small>
+            <strong>${escapeHtml(chooserName)}</strong>
+            <span>de décider !</span>
+          </div>
+        </section>
 
-        <section class="category-pick-grid cat-v2-grid" aria-label="Catégories tirées">
-          ${categories.map(categoryCard).join("")}
+        <section class="catv3-grid" aria-label="Catégories tirées">
+          ${categories.map((category, index) => `
+            <article class="catv3-card" style="--i:${index}">
+              <span class="catv3-icon" aria-hidden="true">${categoryIcon(category)}</span>
+              <strong>${escapeHtml(category)}</strong>
+            </article>`).join("")}
         </section>
 
         ${host ? `
-          <section class="category-pick-actions cat-v2-actions">
-            <button class="category-reroll-btn cat-v2-reroll" id="rerollCategoriesBtn" type="button" ${insufficient ? "disabled" : ""}>
-              <span class="cat-v2-reroll-title">
-                <b class="cat-v2-reroll-icon">↻</b>
-                Relancer le tirage
+          <section class="catv3-actions">
+            <button class="catv3-reroll" id="rerollCategoriesBtn" type="button" ${insufficient ? "disabled" : ""}
+              aria-label="Relancer le tirage pour ${categoryRerollCost} pièces">
+              <span class="catv3-reroll-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </span>
-              ${categoryCoinPill(categoryRerollCost, "cat-v2-cost")}
-              <small>Obtenez ${categories.length} nouvelles catégories aléatoires.</small>
+              <span class="catv3-reroll-label">Relancer le tirage</span>
+              <span class="catv3-reroll-cost"><img src="/coin.png" alt="" draggable="false"><b>${categoryRerollCost}</b></span>
             </button>
-
+            <button class="catv3-confirm" id="confirmCategoriesBtn" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4.5 12.5 5 5 10-11" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>Garder ces catégories</span>
+            </button>
             ${insufficient
-              ? `<p class="letter-cost-note cat-v2-cost-note">
-                  Il te manque ${missingCoins} pièce${missingCoins > 1 ? "s" : ""} pour relancer le tirage.
-                </p>`
+              ? `<p class="catv3-cost-note" role="status">Il te manque ${missingCoins} pièce${missingCoins > 1 ? "s" : ""} pour relancer le tirage.</p>`
               : ""}
-
-            <button class="btn btn-primary category-confirm-btn cat-v2-confirm" id="confirmCategoriesBtn" type="button">
-              Continuer vers la lettre <span>→</span>
-            </button>
           </section>
         ` : `
-          <section class="cat-v2-wait">
-            <span class="spinner small-spinner"></span>
-            <strong>${chooser ? "En attente de " + escapeHtml(chooser.name) + "…" : "En attente d’un joueur…"}</strong>
-            <small>Le joueur désigné valide le tirage avant la lettre.</small>
+          <section class="catv3-wait" role="status">
+            <span class="catv3-spinner" aria-hidden="true"></span>
+            <span>
+              <strong>${chooser ? "En attente de " + escapeHtml(chooser.name) + "…" : "En attente d’un joueur…"}</strong>
+              <small>${chooser ? escapeHtml(chooser.name) + " garde ces catégories ou relance le tirage." : "Le joueur désigné valide le tirage avant la lettre."}</small>
+            </span>
           </section>
         `}
 
@@ -3066,6 +3046,8 @@
             return toast("Connexion interrompue. Attends la reconnexion.");
           }
 
+          // Petite animation de validation (les cartes s'illuminent).
+          document.querySelector("main.catv3")?.classList.add("is-confirming");
           confirmBtn.disabled = true;
           if (rerollBtn) rerollBtn.disabled = true;
 
@@ -3090,6 +3072,7 @@
               stillChoosingCategories
             ) {
               confirmBtn.disabled = false;
+              document.querySelector("main.catv3")?.classList.remove("is-confirming");
               if (rerollBtn?.isConnected) {
                 rerollBtn.disabled = getCoins() < categoryRerollCost;
                 rerollBtn.classList.remove("is-loading");

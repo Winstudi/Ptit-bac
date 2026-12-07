@@ -1,4 +1,4 @@
-const CLIENT_BUILD = "1.57.1";
+const CLIENT_BUILD = "1.58.0";
 const socket = io({ auth: callback => callback({ sessionToken:localStorage.getItem("ptitbac_account_session") || "" }) });
 const app = document.getElementById("app");
 const toastEl = document.getElementById("toast");
@@ -208,7 +208,7 @@ function escapeHtml(value = "") {
 const CATEGORY_ICONS = {
   "Prénom":"👤", "Animal":"🐾", "Lieu":"📍", "Métier":"💼", "Nourriture":"🍽️",
   "Marque":"🏷️", "Fruit / Légume":"🍏", "Objet":"🧊", "Sport":"🏆", "Mot":"🔤",
-  "Vêtement":"👕", "Cadeau":"🎁", "Chose orange":"🟠", "Chose verte":"🟢",
+  "Vêtement":"👕", "Cadeau":"🎁", "Chose orange":"🟠", "Chose verte":"🍃",
   "Chose jaune":"🟡", "Cuisine":"🍳", "Maison":"🏠", "Salle de bain":"🚿",
   "Animal marin":"🐠", "Petit-déjeuner":"🥐", "Cinéma":"🎬", "Jeu vidéo":"🎮",
   "Personnage fictif":"🦸", "Dessert":"🍰", "Mobile":"📱",
@@ -269,10 +269,10 @@ function setScreen(html) {
   const old = app.querySelector("main");
   const previousScreen = old?.className.replace(" flow-enter", "");
   const previousScroll = window.scrollY;
-  const scrollers = [...app.querySelectorAll(".flow-content,.asv1-list,.cat-v2-grid,.wsv1-players,.pri-categories-panel")].map(el => [el.className, el.scrollTop]);
+  const scrollers = [...app.querySelectorAll(".flow-content,.asv1-list,.cat-v2-grid,.catv3-grid,.wsv1-players,.pri-categories-panel")].map(el => [el.className, el.scrollTop]);
   app.innerHTML = html;
   const screen = app.querySelector("main");
-  const gameplay = !!screen?.matches(".cat-v2,.pbw1-screen,.pri-screen,.asv1-screen,.wsv1-screen,.vsv1-screen,.ssv1-screen,.fsv1-screen");
+  const gameplay = !!screen?.matches(".cat-v2,.catv3,.pbw1-screen,.pri-screen,.asv1-screen,.wsv1-screen,.vsv1-screen,.ssv1-screen,.fsv1-screen");
   document.documentElement.classList.toggle("gameplay-flow", gameplay);
   updateGameViewport();
   if (gameplay) {
@@ -303,7 +303,7 @@ function setScreen(html) {
   window.scrollTo({ top: previousScreen === screen?.className.replace(" flow-enter", "") ? previousScroll : 0, behavior: "instant" });
   if (previousScreen === screen?.className.replace(" flow-enter", "")) {
     for (const [className, scrollTop] of scrollers) {
-      const node = [...screen.querySelectorAll(".flow-content,.asv1-list,.cat-v2-grid,.wsv1-players,.pri-categories-panel")].find(el => el.className === className);
+      const node = [...screen.querySelectorAll(".flow-content,.asv1-list,.cat-v2-grid,.catv3-grid,.wsv1-players,.pri-categories-panel")].find(el => el.className === className);
       if (node) node.scrollTop = scrollTop;
     }
   }

@@ -3446,7 +3446,7 @@ try{renderScoreboard=render;}catch{}
   }
 
   function syncCategories() {
-    const root = document.querySelector(".cat-v2.cat-prototype");
+    const root = document.querySelector(".cat-v2.cat-prototype, main.catv3");
     if (!root) return;
 
     useBackArrow(root.querySelector("#returnLobbyCategoriesBtn img"));

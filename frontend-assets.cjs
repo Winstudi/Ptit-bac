@@ -49,7 +49,8 @@ const BUNDLES = Object.freeze([
       "bandeaux.css",
       "bombe.css",
       "private-lobby-v4.css",
-      "public-search-v1.css"
+      "public-search-v1.css",
+      "category-pick-v3.css"
     ])
   }),
   Object.freeze({
