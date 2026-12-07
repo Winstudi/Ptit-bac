@@ -144,11 +144,21 @@ main.pubq.is-classic {
    EN-TÊTE
    ========================= */
 
+/* Colonnes latérales de même largeur : le logo est exactement au centre,
+   quelle que soit la taille du bouton retour et du badge PUBLIC. */
 .pubq-header {
   display:grid;
-  grid-template-columns:auto 1fr auto;
+  grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
   align-items:start;
   gap:calc(12 * var(--u));
+}
+
+.pubq-header > .pubq-back {
+  justify-self:start;
+}
+
+.pubq-header > .pubq-public {
+  justify-self:end;
 }
 
 .pubq-back {
