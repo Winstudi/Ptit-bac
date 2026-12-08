@@ -34,6 +34,10 @@ const DISCONNECT_GRACE_MS = 45_000;
 // Mèche terminée pendant la vérification d'une réponse reçue à temps :
 // attente maximale du verdict (la vérification IA s'arrête d'elle-même à 6 s).
 const CHECK_GRACE_MS = 7_000;
+// Protection à la transmission : le joueur qui reçoit la bombe dispose
+// toujours d'au moins 3 s avant l'explosion. La mèche n'est pas relancée :
+// seule l'heure d'explosion est repoussée si nécessaire.
+const MIN_HOLD_MS = 3_000;
 
 // Réglages du salon privé Bombe (l'hôte les modifie dans le salon).
 const LIVES_OPTIONS = Object.freeze([1, 2, 3, 4, 5]);
@@ -367,7 +371,7 @@ function createBombMode(io, {
     room.lastEvent = { type: "bomb", bombId: room.bombId, playerId: holder.id, at: now() };
 
     const bombId = room.bombId;
-    room.fuseTimer = setTimer(() => explode(room, bombId), room.fuseEndsAt - now());
+    armFuse(room, bombId);
     emit(room);
     scheduleBot(room);
   }
@@ -382,13 +386,25 @@ function createBombMode(io, {
     emit(room);
   }
 
+  /** Une seule minuterie d'explosion par salon : toute nouvelle heure remplace l'ancienne. */
+  function armFuse(room, bombId) {
+    if (room.fuseTimer) clearTimer(room.fuseTimer);
+    room.fuseTimer = setTimer(() => {
+      room.fuseTimer = null;
+      explode(room, bombId);
+    }, Math.max(0, room.fuseEndsAt - now()));
+  }
+
   function explode(room, bombId, { force = false } = {}) {
     if (room.phase !== "playing" || room.bombId !== bombId) return;
+    // Garde-fou : jamais d'explosion avant l'heure annoncée aux joueurs.
+    if (!force && room.fuseEndsAt > now()) return armFuse(room, bombId);
     // Une réponse reçue avant la fin de la mèche est en cours de vérification :
     // l'explosion attend le verdict (voir submit). Garde-fou si la
     // vérification ne répond jamais.
     if (room.checking && !force) {
       room.explodeAfterCheck = bombId;
+      if (room.fuseTimer) clearTimer(room.fuseTimer);
       room.fuseTimer = setTimer(() => {
         room.fuseTimer = null;
         explode(room, bombId, { force: true });
@@ -491,6 +507,15 @@ function createBombMode(io, {
     room.passes += 1;
     room.holderId = next.id;
     room.category = drawCategory(room);
+    // Protection de 3 s pour le nouveau porteur (y compris quand la mèche est
+    // arrivée au bout pendant la vérification) : l'heure d'explosion envoyée
+    // à tous dans ce même état est repoussée, une seule minuterie la porte.
+    room.explodeAfterCheck = 0;
+    const minEnd = now() + MIN_HOLD_MS;
+    if (fuseEnded || room.fuseEndsAt < minEnd) {
+      room.fuseEndsAt = Math.max(room.fuseEndsAt, minEnd);
+      armFuse(room, bombId);
+    }
     room.lastEvent = {
       type: "pass",
       bombId,
@@ -500,12 +525,6 @@ function createBombMode(io, {
       at: now()
     };
     emit(room);
-    // Réponse valide reçue à temps : la bombe est passée, mais sa mèche est
-    // déjà consumée (elle ne repart pas à zéro) : elle explose chez le suivant.
-    if (fuseEnded) {
-      explode(room, bombId);
-      return { ok: true, accepted: true };
-    }
     scheduleBot(room);
     return { ok: true, accepted: true };
   }

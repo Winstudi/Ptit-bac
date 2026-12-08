@@ -106,7 +106,7 @@ async function game(opts) {
   }
   // ---- Invariants sur toutes les diffusions ----
   const states = h.broadcasts.filter(b => b.event === "bomb:state").map(b => Object.assign(b.data, { _clock: b.clock }));
-  const checkingFrom = new Map(); const running = new Map(); const explodes = new Map(); const passKeys = new Set(); const fuseOf = new Map();
+  const minEnd = new Map(); const checkingFrom = new Map(); const running = new Map(); const explodes = new Map(); const passKeys = new Set(); const fuseOf = new Map();
   let prev = null;
   for (const s of states) {
     if (s.phase !== "playing" && s.phase !== "finished") { prev = s; continue; }
@@ -122,6 +122,7 @@ async function game(opts) {
       explodes.set(k, ev.at);
       const f = fuseOf.get(k);
       if (f && ev.at < f) issues.push(`explosion en avance de ${f - ev.at} ms`);
+      if (minEnd.has(k) && ev.at < minEnd.get(k)) issues.push(`explosion pendant la protection de 3 s`);
       if (f && ev.at > f && !(checkingFrom.has(k) && checkingFrom.get(k) <= f)) issues.push(`explosion en retard de ${ev.at - f} ms sans réponse en attente`);
       if (f && ev.at - f > 7000) issues.push(`explosion en retard de ${ev.at - f} ms`);
       if (s.holderId) issues.push("porteur pendant l'explosion");
@@ -136,12 +137,19 @@ async function game(opts) {
         }
         const to = s.players.find(p => p.id === ev.toId);
         if (!to || to.eliminated) issues.push("passe à un éliminé");
+        if (s.fuseEndsAt && s.fuseEndsAt - ev.at < 3000) issues.push("nouveau porteur avec moins de 3 s");
+        minEnd.set(ev.bombId, ev.at + 3000);
       }
     }
     if (s.phase === "playing" && s.bombId && s.fuseEndsAt) {
       const f = fuseOf.get(s.bombId);
       if (f === undefined) fuseOf.set(s.bombId, s.fuseEndsAt);
-      else if (f !== s.fuseEndsAt) issues.push("mèche relancée pendant une même bombe");
+      else if (f !== s.fuseEndsAt) {
+        // Seul changement permis : protection de 3 s posée par une passe.
+        const protectedPass = ev.type === "pass" && ev.bombId === s.bombId && s.fuseEndsAt === ev.at + 3000 && s.fuseEndsAt > f;
+        if (!protectedPass) issues.push("mèche relancée pendant une même bombe");
+        fuseOf.set(s.bombId, s.fuseEndsAt);
+      }
       const dur = s.fuseMs;
       if (mode === "private" && dur !== fuse * 1000) issues.push(`durée privée ${dur}`);
       if (mode === "quick" && (dur < 15000 || dur > 30000)) issues.push(`durée publique ${dur}`);

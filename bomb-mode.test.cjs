@@ -599,14 +599,18 @@ async function lastTwoScenario() {
   if (h.state().holderId !== created.playerId) return false;
   const s = h.state();
   const bot = s.players.find(p => p.id !== created.playerId);
-  // Ju répond juste avant la fin de la mèche : le bot reçoit la bombe et elle explose aussitôt.
+  // Ju répond 0,6 s avant la fin : le bot reçoit la bombe avec sa protection de 3 s.
   await h.advance(s.fuseEndsAt - h.now() - 600);
   const word = wordsFor(h.state().category, h.state().letter)[0];
   words.add(word);
+  const passedAt = h.now();
   const res = await ju.call("bomb:answer", { code: created.code, playerId: created.playerId, answer: word });
   assert.equal(res.accepted, true);
   assert.equal(h.state().holderId, bot.id);
-  await h.advance(700);
+  assert.equal(h.state().fuseEndsAt, passedAt + 3_000, "protection de 3 s annoncée à tous");
+  await h.advance(2_999);
+  assert.equal(h.state().lastEvent.type === "explode", false, "pas d'explosion pendant la protection");
+  await h.advance(1);
   const boom = h.state();
   assert.equal(boom.lastEvent.type, "explode");
   assert.equal(boom.lastEvent.playerId, bot.id);
@@ -659,8 +663,13 @@ async function liveGame({ humans = 2, bots = 0, lives = 2, fuse = 15, validate }
   for (let i = 0; i < 20 && !h.state().holderId; i += 1) await h.advance(250);
   const code = created.code;
   const person = id => people.find(p => p.id === id);
-  const answer = (id, text) => person(id).socket.call("bomb:answer", { code, playerId: id, answer: text });
-  const goodWord = () => wordsFor(h.state().category, h.state().letter)[0];
+  const used = new Set();
+  const answer = (id, text) => {
+    used.add(String(text).toLowerCase());
+    return person(id).socket.call("bomb:answer", { code, playerId: id, answer: text });
+  };
+  // Un mot pas encore joué pendant cette bombe (sinon « Déjà utilisée »).
+  const goodWord = () => wordsFor(h.state().category, h.state().letter).find(word => !used.has(word.toLowerCase()));
   return { h, code, people, person, answer, goodWord };
 }
 
@@ -723,9 +732,15 @@ test("réponse reçue juste avant la fin : l'explosion attend le verdict (valide
   const res = await pending;
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(res.accepted, true, "la réponse envoyée à temps compte");
+  const passed = g.h.state();
+  assert.notEqual(passed.holderId, answerer, "la bombe a quitté celui qui a répondu à temps");
+  assert.equal(passed.fuseEndsAt, g.h.now() + 3_000, "le nouveau porteur a ses 3 s même mèche consumée");
+  assert.equal(explodeEvents(g.h).length, 0);
+  await g.h.advance(3_000);
   const booms = explodeEvents(g.h);
   assert.equal(booms.length, 1);
-  assert.notEqual(booms[0].playerId, answerer, "la bombe a quitté celui qui a répondu à temps");
+  assert.equal(booms[0].playerId, passed.holderId);
+  assert.equal(booms[0].at, passed.fuseEndsAt);
   assert.equal(g.h.state().holderId, null);
 });
 
@@ -878,4 +893,92 @@ test("client : deux joueurs aux latences différentes voient le même temps rest
   const a = fast.remaining(fuseEndsAt);
   const b = slow.remaining(fuseEndsAt);
   assert.ok(Math.abs(a - b) <= 40, `écart ${Math.abs(a - b)} ms`);
+});
+
+/* ------------------------------------------------------------------ */
+/* Protection de 3 s à la transmission (règle validée le 8 décembre)    */
+
+test("protection 3 s : appliquée seulement s'il reste moins de 3 s, mèche jamais relancée", async () => {
+  const g = await liveGame({ humans: 3, fuse: 15 });
+  const s = g.h.state();
+  const fuseEndsAt = s.fuseEndsAt;
+  // Passe avec 10 s restantes : heure d'explosion inchangée.
+  await g.h.advance(5_000);
+  assert.equal((await g.answer(s.holderId, g.goodWord())).accepted, true);
+  assert.equal(g.h.state().fuseEndsAt, fuseEndsAt);
+  assert.equal(g.h.state().fuseMs, 15_000, "durée de la mèche inchangée");
+  // Passe avec 1 s restante : repoussée à +3 s, pas à +15 s.
+  await g.h.advance(fuseEndsAt - g.h.now() - 1_000);
+  const passAt = g.h.now();
+  assert.equal((await g.answer(g.h.state().holderId, g.goodWord())).accepted, true);
+  assert.equal(g.h.state().fuseEndsAt, passAt + 3_000);
+  assert.equal(g.h.state().fuseMs, 15_000);
+  // Explosion exactement à la fin de la protection, une seule fois.
+  await g.h.advance(2_999);
+  assert.equal(explodeEvents(g.h).length, 0);
+  await g.h.advance(1);
+  assert.equal(explodeEvents(g.h).length, 1);
+  assert.equal(explodeEvents(g.h)[0].at, passAt + 3_000);
+  await g.h.advance(10_000);
+  assert.equal(explodeEvents(g.h).filter(e => e.bombId === s.bombId).length, 1, "jamais deux explosions");
+});
+
+test("protection 3 s : passes en chaîne pendant la protection, chaque porteur a ses 3 s", async () => {
+  const g = await liveGame({ humans: 4, fuse: 15 });
+  const s = g.h.state();
+  await g.h.advance(s.fuseEndsAt - g.h.now() - 500);
+  for (let i = 0; i < 4; i += 1) {
+    const at = g.h.now();
+    assert.equal((await g.answer(g.h.state().holderId, g.goodWord())).accepted, true);
+    assert.equal(g.h.state().fuseEndsAt, at + 3_000);
+    await g.h.advance(1_200);
+  }
+  assert.equal(explodeEvents(g.h).length, 0);
+  const last = g.h.state();
+  await g.h.advance(last.fuseEndsAt - g.h.now());
+  assert.equal(explodeEvents(g.h).length, 1);
+  assert.equal(explodeEvents(g.h)[0].playerId, last.holderId);
+});
+
+test("protection 3 s : réponse du nouveau porteur en vérification à la fin de sa protection", async () => {
+  let release = null;
+  let slow = false;
+  const g = await liveGame({ humans: 3, validate: ({ category, letter, answer }) => {
+    const valid = wordsFor(category, letter).some(word => word.toLowerCase() === answer.toLowerCase());
+    if (!slow) return Promise.resolve({ valid });
+    return new Promise(resolve => { release = () => resolve({ valid }); });
+  } });
+  const s = g.h.state();
+  await g.h.advance(s.fuseEndsAt - g.h.now() - 200);
+  assert.equal((await g.answer(s.holderId, g.goodWord())).accepted, true);
+  const second = g.h.state();
+  // Le nouveau porteur répond 0,1 s avant la fin de sa protection ; la vérification dure 2 s.
+  await g.h.advance(second.fuseEndsAt - g.h.now() - 100);
+  slow = true;
+  const pending = g.answer(second.holderId, g.goodWord());
+  await g.h.advance(2_000);
+  assert.equal(explodeEvents(g.h).length, 0, "l'explosion attend le verdict");
+  release();
+  assert.equal((await pending).accepted, true);
+  await new Promise(resolve => setImmediate(resolve));
+  const third = g.h.state();
+  assert.notEqual(third.holderId, second.holderId);
+  assert.equal(third.fuseEndsAt, g.h.now() + 3_000, "le 3e porteur a aussi ses 3 s");
+  await g.h.advance(3_000);
+  assert.equal(explodeEvents(g.h).length, 1);
+  assert.equal(explodeEvents(g.h)[0].playerId, third.holderId);
+});
+
+test("protection 3 s : identique en partie publique et pour un bot qui reçoit la bombe", async () => {
+  const h = harness();
+  for (let i = 0; i < 2; i += 1) await h.connect().call("bomb:quick", { name: `Q${i}` });
+  await h.advance(60_000); // complétée par des bots puis lancée
+  let checked = 0;
+  for (let i = 0; i < 400 && h.state().phase === "playing"; i += 1) {
+    await h.advance(250);
+    const passes = h.broadcasts().filter(b => b.data?.lastEvent?.type === "pass" && b.data.lastEvent.at === b.data.serverNow);
+    checked = passes.length;
+    for (const b of passes) assert.ok(b.data.fuseEndsAt - b.data.lastEvent.at >= 3_000, "au moins 3 s pour le nouveau porteur");
+  }
+  assert.ok(checked > 0, "des passes ont eu lieu");
 });
