@@ -119,3 +119,13 @@ test("pas de défilement de page, pas de styles forcés, ancien écran retiré",
   assert.match(read("frontend-assets.cjs"), /final-screen-v2\.css/);
   assert.ok(JSON.parse(read("public-files.json")).includes("/final-screen-v2.css"));
 });
+
+test("salon privé : texte dédié et arrivée dans le nouveau salon privé", () => {
+  const view = helpers.rematchView({ mode: "private", rematch: { status: "idle", accepted: [] } });
+  assert.equal(view.sub, "Nouveau salon privé avec ces joueurs");
+  assert.equal(helpers.rematchView({ mode: "private", rematch: { status: "launching", accepted: ["p1"] } }).sub, "Création du nouveau salon privé");
+  assert.equal(helpers.rematchView({ mode: "quick", rematch: { status: "idle", accepted: [] } }).sub, "Nouvelle partie publique avec ces joueurs");
+  assert.match(screen, /socket\.on\("rematch:moved"/);
+  assert.match(screen, /saveSession\(res\.code, res\.playerId\);\s*session\.state = res\.state;\s*render\(\);/);
+  assert.match(screen, /if \(payload\?\.left\) \{/);
+});

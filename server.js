@@ -4447,8 +4447,50 @@ rematchManager = createRematchManager({
     })).catch(reject);
   }),
   startGroup: (list, options) => quickMatch.startGroup(list, options),
+  startPrivateGroup: startPrivateRematch,
   log: (...args) => console.warn(...args)
 });
+
+/*
+ * Revanche d'un salon privé : un nouveau salon privé, par le même chemin que
+ * room:create / room:join (sortie d'une éventuelle recherche, fermeture des
+ * parties en cours, createGameRoom puis joinGameRoom). Pas de matchmaking,
+ * aucune vie consommée ; le premier de la liste crée le salon et en est l'hôte.
+ */
+async function startPrivateRematch(list = [], { prepare = async () => {}, settings = {} } = {}) {
+  const joined = [];
+  const refused = [];
+  let code = "";
+
+  for (const item of list) {
+    const socket = item?.socket;
+    try {
+      if (!socket?.connected) throw new Error("Connexion perdue avant la revanche.");
+      if (!quickMatch.cancel(socket)) throw new Error("Une partie rapide se prépare.");
+      await prepare({ socket, item });
+      const release = await ptitBacReleaseRoomsBeforeNewSession(socket, item.profile.walletToken);
+      if (!release.ok) throw new Error(release.error);
+
+      let result;
+      const reply = value => { result = value; };
+      const target = code ? getRoom(code) : null;
+      if (target) {
+        joinGameRoom(socket, { ...item.profile, name: uniqueRoomPlayerName(target, item.profile.name), code }, reply);
+      } else {
+        createGameRoom(socket, { ...item.profile, ...settings }, reply, "private");
+      }
+      if (!result?.ok) throw new Error(result?.error || "Revanche interrompue.");
+
+      code = result.code;
+      socket.emit("rematch:moved", result);
+      joined.push({ item });
+    } catch (err) {
+      refused.push({ item, error: err.message || "Revanche interrompue." });
+    }
+  }
+
+  return { joined, refused, code };
+}
 
 io.on("connection", socket => {
 

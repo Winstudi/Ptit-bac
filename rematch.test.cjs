@@ -19,19 +19,20 @@ function fakeSocket(id) {
 }
 
 /** Monde de test : salons, sockets, minuteries manuelles. */
-function world({ players = 4, startGroup } = {}) {
+function world({ players = 4, startGroup, mode = "quick", hostIndex = 0 } = {}) {
   let clock = 1_000_000;
   const timers = [];
   const rooms = new Map();
   const sockets = new Map();
   const emitted = [];
   const finished = {
-    code: "OLD01", phase: "finished", mode: "quick",
+    code: "OLD01", phase: "finished", mode,
+    rounds: 3, duration: 90, categoryCount: 8, categoryDifficulty: "hard",
     players: Array.from({ length: players }, (_, i) => {
       const socket = fakeSocket("s" + i);
       sockets.set(socket.id, socket);
       return {
-        id: "p" + i, name: "Joueur" + i, avatar: "a" + i, isBot: false, connected: true,
+        id: "p" + i, name: "Joueur" + i, avatar: "a" + i, isBot: false, connected: true, isHost: i === hostIndex,
         socketId: socket.id, walletToken: token(i + 1), score: 10 - i, answers: { 0: { Pays: "Bénin" } }
       };
     })
@@ -39,6 +40,7 @@ function world({ players = 4, startGroup } = {}) {
   rooms.set(finished.code, finished);
   const leaves = [];
   const groups = [];
+  const privateGroups = [];
   const manager = createRematchManager({
     getRoom: code => rooms.get(code),
     allRooms: () => rooms.values(),
@@ -60,6 +62,15 @@ function world({ players = 4, startGroup } = {}) {
       }
       return { joined, refused: [], code: "NEW01" };
     }),
+    startPrivateGroup: async (list, { prepare, settings }) => {
+      privateGroups.push({ ids: list.map(item => item.player.id), settings });
+      const joined = [];
+      for (const item of list) {
+        await prepare({ socket: item.socket, item });
+        joined.push({ item });
+      }
+      return { joined, refused: [], code: "PRIV1" };
+    },
     now: () => clock,
     setTimer: (fn, delay) => { const timer = { fn, at: clock + delay, done: false }; timers.push(timer); return timer; },
     clearTimer: timer => { if (timer) timer.done = true; }
@@ -72,7 +83,7 @@ function world({ players = 4, startGroup } = {}) {
     await new Promise(resolve => setImmediate(resolve));
   };
   return {
-    manager, rooms, sockets, finished, emitted, leaves, groups, timers,
+    manager, rooms, sockets, finished, emitted, leaves, groups, privateGroups, timers,
     player: i => finished.players.find(p => p.id === "p" + i),
     advance: async ms => { clock += ms; await runTimers(); },
     flush: runTimers
@@ -196,7 +207,7 @@ test("refus individuel (ex. plus de vie) : message au joueur, il reste sur l'éc
   w.manager.join(w.finished, w.player(0));
   w.manager.join(w.finished, w.player(1));
   await w.advance(10_000);
-  assert.deepEqual(w.sockets.get("s1").sent.find(([event]) => event === "rematch:error")?.[1], { message: "Tu n’as plus de vie pour une partie rapide." });
+  assert.deepEqual(w.sockets.get("s1").sent.find(([event]) => event === "rematch:error")?.[1], { message: "Tu n’as plus de vie pour une partie rapide.", left: false });
 });
 
 test("phase non terminée, bot ou profil invalide : refusé", () => {
@@ -281,4 +292,156 @@ test("intégration : un joueur déjà en recherche ne peut pas entrer dans la re
   assert.equal(second.refused.length, 2);
   assert.equal(rooms.size, 1);
   quick.close();
+});
+
+/* ---------- Salon privé : nouveau salon privé, sans matchmaking ---------- */
+
+test("privé : les joueurs qui acceptent vont dans un nouveau salon privé, mêmes réglages", async () => {
+  const w = world({ mode: "private" });
+  for (const i of [2, 0, 3]) w.manager.join(w.finished, w.player(i));
+  await w.advance(10_000);
+  assert.equal(w.groups.length, 0, "aucun passage par la recherche publique");
+  assert.equal(w.privateGroups.length, 1, "un seul salon privé créé");
+  assert.deepEqual(w.privateGroups[0].ids, ["p0", "p2", "p3"], "l'ancien hôte (p0) reste hôte : il crée le salon");
+  assert.deepEqual(w.privateGroups[0].settings, { rounds: 3, duration: 90, categoryCount: 8, categoryDifficulty: "hard" });
+  assert.deepEqual(w.finished.players.map(p => p.id), ["p1"], "le joueur qui n'a pas accepté reste");
+  assert.equal(w.manager.snapshot(w.finished).status, "done");
+});
+
+test("privé : l'hôte ne rejoue pas → nouvel hôte selon nextHostCandidate", async () => {
+  const w = world({ mode: "private", hostIndex: 0 });
+  w.player(1).connected = false;
+  w.sockets.get("s1").connected = false;
+  // p3 puis p2 acceptent ; p1 (déconnecté) est exclu ; ordre du salon : p2 avant p3.
+  w.manager.join(w.finished, w.player(3));
+  w.manager.join(w.finished, w.player(2));
+  await w.advance(10_000);
+  assert.deepEqual(w.privateGroups[0].ids, ["p2", "p3"]);
+});
+
+test("privé : un seul joueur accepte → il est seul et hôte de son nouveau salon", async () => {
+  const w = world({ mode: "private", hostIndex: 1 });
+  w.manager.join(w.finished, w.player(3));
+  await w.advance(10_000);
+  assert.deepEqual(w.privateGroups[0].ids, ["p3"]);
+});
+
+test("privé : double clic, départ et fins simultanées → un seul salon", async () => {
+  const w = world({ mode: "private" });
+  w.manager.join(w.finished, w.player(0));
+  w.manager.join(w.finished, w.player(0));
+  w.manager.join(w.finished, w.player(1));
+  w.finished.players = w.finished.players.filter(p => p.id !== "p1");
+  const id = w.manager.snapshot(w.finished).id;
+  await Promise.all([w.manager.launch("OLD01", id), w.advance(10_000)]);
+  assert.equal(w.privateGroups.length, 1);
+  assert.deepEqual(w.privateGroups[0].ids, ["p0"]);
+});
+
+test("public et partie rapide : toujours la recherche publique", async () => {
+  for (const mode of ["public", "quick"]) {
+    const w = world({ mode });
+    w.manager.join(w.finished, w.player(1));
+    await w.advance(10_000);
+    assert.equal(w.groups.length, 1, mode);
+    assert.equal(w.privateGroups.length, 0, mode);
+  }
+});
+
+test("échec après la sortie de l'ancien salon : le joueur est renvoyé à l'accueil", async () => {
+  const w = world({
+    mode: "private",
+    startPrivateGroup: undefined
+  });
+  // Remplace le créateur : p0 sort de l'ancien salon puis la création échoue.
+  const manager = createRematchManager({
+    getRoom: code => w.rooms.get(code), allRooms: () => w.rooms.values(), emitRoom: () => {},
+    emitTo: (socket, event, payload) => socket.emit(event, payload),
+    socketFor: player => w.sockets.get(player.socketId),
+    profileFor: player => ({ name: player.name, walletToken: player.walletToken }),
+    leaveFinishedRoom: async () => {}, startGroup: async () => ({}),
+    startPrivateGroup: async (list, { prepare }) => {
+      await prepare({ socket: list[0].socket, item: list[0] });
+      return { joined: [], refused: [{ item: list[0], error: "Création impossible." }] };
+    },
+    setTimer: (fn) => { setImmediate(fn); return {}; }, clearTimer: () => {}
+  });
+  manager.join(w.finished, w.player(0));
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(w.sockets.get("s0").sent.find(([e]) => e === "rematch:error")?.[1], { message: "Création impossible.", left: true });
+});
+
+/* ---------- startPrivateRematch (server.js) : chemin room:create / room:join ---------- */
+
+function privateRematchHarness() {
+  const fs = require("node:fs");
+  const vm = require("node:vm");
+  const server = fs.readFileSync(require("node:path").join(__dirname, "server.js"), "utf8");
+  const start = server.indexOf("async function startPrivateRematch(");
+  let depth = 0, end = -1;
+  for (let i = server.indexOf("{", server.indexOf(") {", start)); i < server.length; i++) {
+    if (server[i] === "{") depth++;
+    if (server[i] === "}" && --depth === 0) { end = i + 1; break; }
+  }
+  const rooms = new Map();
+  const calls = [];
+  const context = {
+    quickMatch: { cancel: socket => { calls.push(["cancel", socket.id]); return true; } },
+    ptitBacReleaseRoomsBeforeNewSession: async (socket) => { calls.push(["release", socket.id]); return { ok: true }; },
+    getRoom: code => rooms.get(code),
+    uniqueRoomPlayerName: (room, name) => room.players.some(p => p.name === name) ? name + " 2" : name,
+    createGameRoom(socket, payload, cb, mode) {
+      const room = { code: "PRV" + (rooms.size + 1), mode, phase: "lobby", settings: payload, players: [] };
+      rooms.set(room.code, room);
+      room.players.push({ id: "n0", name: payload.name, avatar: payload.avatar, isHost: true, score: 0, answers: {} });
+      cb({ ok: true, code: room.code, playerId: "n0", state: { code: room.code, mode } });
+    },
+    joinGameRoom(socket, payload, cb, matchmaking) {
+      calls.push(["join", payload.code, !!matchmaking]);
+      const room = rooms.get(payload.code);
+      const player = { id: "n" + room.players.length, name: payload.name, avatar: payload.avatar, isHost: false, score: 0, answers: {} };
+      room.players.push(player);
+      cb({ ok: true, code: room.code, playerId: player.id, state: { code: room.code } });
+    }
+  };
+  vm.runInNewContext(server.slice(start, end) + "\nthis.startPrivateRematch = startPrivateRematch;", context);
+  return { run: context.startPrivateRematch, rooms, calls };
+}
+
+test("startPrivateRematch : un salon privé, le premier est hôte, les autres rejoignent", async () => {
+  const h = privateRematchHarness();
+  const sockets = ["a", "b", "c"].map(fakeSocket);
+  const prepared = [];
+  const list = sockets.map((socket, i) => ({ socket, player: { id: "p" + i }, profile: { name: i === 2 ? "Ana" : ["Ana", "Bob"][i], avatar: "av" + i, walletToken: token(i + 1) } }));
+  const result = await h.run(list, { prepare: async entry => prepared.push(entry.item.player.id), settings: { rounds: 5, duration: 90, categoryCount: 8, categoryDifficulty: "hard" } });
+
+  assert.equal(h.rooms.size, 1, "un seul salon créé");
+  const [room] = h.rooms.values();
+  assert.equal(room.mode, "private");
+  assert.equal(room.phase, "lobby");
+  assert.equal(room.settings.rounds, 5, "réglages de l'ancien salon conservés");
+  assert.deepEqual(room.players.map(p => [p.name, p.isHost]), [["Ana", true], ["Bob", false], ["Ana 2", false]]);
+  assert.deepEqual(room.players.map(p => p.avatar), ["av0", "av1", "av2"]);
+  assert.ok(room.players.every(p => p.score === 0 && Object.keys(p.answers).length === 0));
+  assert.deepEqual(prepared, ["p0", "p1", "p2"], "chacun quitte l'ancien salon avant d'entrer");
+  assert.ok(h.calls.filter(c => c[0] === "join").every(c => c[2] === false), "jamais par le matchmaking");
+  assert.equal(h.calls.filter(c => c[0] === "release").length, 3);
+  for (const socket of sockets) {
+    assert.equal(socket.sent.find(([e]) => e === "rematch:moved")?.[1].code, room.code);
+    assert.equal(socket.sent.some(([e]) => e === "quick:matched"), false);
+  }
+  assert.equal(result.joined.length, 3);
+});
+
+test("startPrivateRematch : un joueur déconnecté est refusé, les autres continuent", async () => {
+  const h = privateRematchHarness();
+  const a = fakeSocket("a"), b = fakeSocket("b");
+  b.connected = false;
+  const result = await h.run([
+    { socket: b, player: { id: "p1" }, profile: { name: "Bob", walletToken: token(2) } },
+    { socket: a, player: { id: "p0" }, profile: { name: "Ana", walletToken: token(1) } }
+  ], { prepare: async () => {} });
+  assert.equal(result.refused.length, 1);
+  assert.equal(h.rooms.size, 1);
+  assert.equal([...h.rooms.values()][0].players[0].name, "Ana", "le suivant crée le salon et devient hôte");
 });

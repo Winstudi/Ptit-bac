@@ -3177,6 +3177,7 @@ try{renderScoreboard=render;}catch{}
 
   function rematchView(state) {
     const vote = state.rematch || { status:"idle", accepted:[] };
+    const privateRoom = state.mode === "private";
     const accepted = Array.isArray(vote.accepted) ? vote.accepted : [];
     const mine = accepted.includes(session.playerId) && ["open", "launching"].includes(vote.status);
     const count = Number(vote.acceptedCount) || accepted.length;
@@ -3187,7 +3188,7 @@ try{renderScoreboard=render;}catch{}
 
     if (vote.status === "launching") {
       return mine
-        ? { cls:"is-launching", disabled:true, title:"Préparation de la nouvelle partie…", sub:"Création du salon et recherche de joueurs", spin:true }
+        ? { cls:"is-launching", disabled:true, title:"Préparation de la nouvelle partie…", sub:privateRoom ? "Création du nouveau salon privé" : "Création du salon et recherche de joueurs", spin:true }
         : { cls:"is-busy", disabled:true, title:"Rejouer", sub:"Revanche en préparation…", spin:true };
     }
     if (vote.status === "open") {
@@ -3205,7 +3206,7 @@ try{renderScoreboard=render;}catch{}
     if (vote.status === "failed") {
       return { cls:"is-error", title:"Rejouer", sub:vote.lastResult?.error || "La revanche n’a pas pu être lancée." };
     }
-    return { cls:"is-idle", title:"Rejouer", sub:"Nouvelle partie publique avec ces joueurs" };
+    return { cls:"is-idle", title:"Rejouer", sub:privateRoom ? "Nouveau salon privé avec ces joueurs" : "Nouvelle partie publique avec ces joueurs" };
   }
 
   function rematchButtonMarkup(state) {
@@ -3425,9 +3426,32 @@ try{renderScoreboard=render;}catch{}
     return '<img class="fs2-avatar-img" src="/a1.webp" alt="">';
   }
 
+  // Revanche d'un salon privé : arrivée dans le nouveau salon privé
+  // (même traitement qu'une réponse de room:create / room:join).
+  try {
+    socket.on("rematch:moved", res => {
+      if (!res?.ok || !res.code) return;
+      clearInterval(finalView.ticker);
+      stopFinalSound();
+      document.getElementById("finConfetti")?.remove();
+      if (typeof setWalletState === "function") setWalletState(res.walletToken, res.balance);
+      saveSession(res.code, res.playerId);
+      session.state = res.state;
+      render();
+    });
+  } catch {}
+
   // Refus individuel de la revanche (ex. plus de vie) : message sur le bouton.
+  // Si le joueur avait déjà quitté l'ancien salon, retour à l'accueil.
   try {
     socket.on("rematch:error", payload => {
+      if (payload?.left) {
+        clearInterval(finalView.ticker);
+        clearSession();
+        renderHome();
+        toast(String(payload?.message || "Revanche indisponible."));
+        return;
+      }
       finalView.rematchError = String(payload?.message || "Revanche indisponible.");
       if (session.state?.phase === "finished") renderFinishedV2();
       toast(finalView.rematchError);

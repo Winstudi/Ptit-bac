@@ -8,12 +8,18 @@
  *  - compte à rebours de 10 s, démarré par la première inscription ;
  *  - lancement unique et atomique : un seul passage de « open » à
  *    « launching » par vote, quel que soit le nombre de clics ou de timers ;
- *  - transition vers la recherche publique existante (quick-match-v2 :
- *    startGroup) qui crée UN nouveau salon rapide et poursuit la recherche.
+ *  - partie publique : transition vers la recherche publique existante
+ *    (quick-match-v2 : startGroup) qui crée UN nouveau salon rapide et
+ *    poursuit la recherche ;
+ *  - salon privé : UN nouveau salon privé (mêmes fonctions que room:create /
+ *    room:join, mêmes réglages, aucune vie consommée). L'hôte est l'ancien
+ *    hôte s'il rejoue, sinon le suivant selon nextHostCandidate.
  *
  * L'état du vote vit dans room.rematchVote (JSON simple, persistable) ;
  * les minuteries restent ici (jamais dans la sauvegarde du salon).
  */
+
+const { nextHostCandidate } = require("./game-loop-rules.js");
 
 const REMATCH_WINDOW_MS = 10_000;
 const TOKEN_RE = /^[a-f0-9]{48}$/i;
@@ -28,6 +34,7 @@ function createRematchManager({
   profileFor,
   leaveFinishedRoom,
   startGroup,
+  startPrivateGroup,
   windowMs = REMATCH_WINDOW_MS,
   now = Date.now,
   setTimer = setTimeout,
@@ -158,7 +165,14 @@ function createRematchManager({
     current.deadline = null;
     emitRoom(room);
 
-    const list = acceptedPlayers(room)
+    let players = acceptedPlayers(room);
+    const isPrivate = room.mode === "private";
+    if (isPrivate && players.length) {
+      // Le créateur du salon devient l'hôte : on le place en premier.
+      const host = players.find(player => player.isHost) || nextHostCandidate(players);
+      players = [host, ...players.filter(player => player !== host)];
+    }
+    const list = players
       .map(player => ({ player, socket: socketFor(player), profile: profileFor(player) }))
       .filter(item => item.socket?.connected);
 
@@ -170,21 +184,38 @@ function createRematchManager({
     }
 
     let joined = 0;
+    // Joueurs déjà sortis de l'ancien salon : en cas d'échec, ils retournent à l'accueil.
+    const left = new Set();
+    const prepare = async entry => {
+      await leaveFinishedRoom(entry.socket, room.code, entry.item.player.id);
+      left.add(entry.item.player.id);
+    };
     try {
-      const result = await startGroup(list, {
-        prepare: entry => leaveFinishedRoom(entry.socket, room.code, entry.item.player.id)
-      });
+      const result = isPrivate
+        ? await startPrivateGroup(list, {
+            prepare,
+            settings: {
+              rounds: room.rounds,
+              duration: room.duration,
+              categoryCount: room.categoryCount,
+              categoryDifficulty: room.categoryDifficulty
+            }
+          })
+        : await startGroup(list, { prepare });
       joined = result?.joined?.length || 0;
       for (const refusal of result?.refused || []) {
         const socket = refusal.item?.socket;
-        if (socket) emitTo(socket, "rematch:error", { message: refusal.error || "Revanche indisponible." });
+        if (socket) emitTo(socket, "rematch:error", {
+          message: refusal.error || "Revanche indisponible.",
+          left: left.has(refusal.item?.player?.id)
+        });
       }
       current.status = joined ? "done" : "none";
       current.lastResult = { joined, code: joined ? result.code || "" : "" };
     } catch (err) {
       current.status = "failed";
       current.lastResult = { joined: 0, error: "La revanche n’a pas pu être lancée." };
-      for (const item of list) emitTo(item.socket, "rematch:error", { message: "La revanche n’a pas pu être lancée. Tu peux revenir à l’accueil." });
+      for (const item of list) emitTo(item.socket, "rematch:error", { message: "La revanche n’a pas pu être lancée. Tu peux revenir à l’accueil.", left: left.has(item.player.id) });
       log("Revanche:", err.message);
     }
 
