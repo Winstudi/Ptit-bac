@@ -1,0 +1,297 @@
+/* =========================================================
+   P'tit Bac — Vérification des réponses (mode Classique)
+   Rendu : partie.js, section validation-screen-v1.js.
+   Classe gardée pour app.js : .vsv1-screen (écran de partie).
+   Décor et badge CLASSIQUE partagés avec la roue (.lw2-*).
+   Pas de défilement : tailles calculées sur la hauteur disponible
+   (conteneur « vs2screen »). Aucun !important.
+   ========================================================= */
+
+main.vsv1-screen.vs2 {
+  --u: calc(min(100vw, 480px) / 964);
+  --x: clamp(0px, calc(var(--game-height, 100svh) - 1632 * var(--u)), 420px);
+  position: relative;
+  isolation: isolate;
+  container: vs2screen / size;
+  gap: clamp(6px, 1.4cqh, 16px);
+  color: #fff;
+  font-family: "Fredoka", "DM Sans", system-ui, sans-serif;
+}
+
+main.vs2 *,
+main.vs2 *::before,
+main.vs2 *::after { box-sizing: border-box; }
+
+main.vs2 > :not(.vs2-body) { flex-shrink: 0; }
+
+body:has(main.vs2) .economy-hud { display: none; }
+
+/* ---------- Fond et décor ---------- */
+
+.vs2-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background:
+    radial-gradient(ellipse 60% 26% at 50% 36%, rgba(170, 80, 255, .30), transparent 72%),
+    radial-gradient(ellipse 80% 20% at 50% 100%, rgba(150, 60, 230, .34), transparent 70%),
+    radial-gradient(ellipse 70% 18% at 50% 4%, rgba(150, 70, 255, .26), transparent 72%),
+    linear-gradient(180deg, #1b0b50 0%, #1f0f5a 45%, #160a44 100%);
+}
+
+main.vs2 .lw2-tile.is-a { left: calc(210 * var(--u)); top: calc(80 * var(--u)); }
+main.vs2 .lw2-tile.is-b { left: calc(150 * var(--u)); right: auto; top: calc(150 * var(--u)); }
+main.vs2 .lw2-tile.is-c { left: auto; right: calc(190 * var(--u)); top: calc(70 * var(--u)); }
+
+/* ---------- En-tête (logo seul, pas de bouton retour) ---------- */
+
+.vs2-header {
+  display: grid;
+  justify-items: center;
+  min-height: 44px;
+}
+
+.vs2-brand {
+  display: grid;
+  justify-items: center;
+  margin-top: -2px;
+}
+
+.vs2-brand img {
+  display: block;
+  width: auto;
+  height: clamp(40px, 8cqh, 68px);
+  filter: drop-shadow(0 0 10px rgba(190, 90, 255, .6));
+}
+
+.vs2-brand .lw2-mode { margin-top: -9px; }
+
+/* ---------- Contenu centré ---------- */
+
+main.vs2 .vs2-body {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(10px, 2.4cqh, 26px);
+  padding: 0 4px clamp(24px, 13cqh, 150px);
+  overflow: hidden;
+  text-align: center;
+}
+
+/* ---------- Illustration ---------- */
+
+.vs2-art-wrap {
+  position: relative;
+  width: min(clamp(150px, 31cqh, 300px), 72cqw);
+  aspect-ratio: 1;
+}
+
+.vs2-art-wrap::before {
+  content: "";
+  position: absolute;
+  inset: 8%;
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(190, 100, 255, .5), rgba(150, 60, 255, .18) 45%, transparent 70%);
+  filter: blur(8px);
+}
+
+.vs2-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 10px 18px rgba(20, 0, 60, .55)) drop-shadow(0 0 14px rgba(180, 100, 255, .45));
+  animation: vs2Float 3.2s ease-in-out infinite;
+}
+
+.vs2-lens {
+  transform-box: fill-box;
+  transform-origin: 30% 30%;
+  animation: vs2Scan 2.6s ease-in-out infinite;
+}
+
+.vs2-tick {
+  stroke-dasharray: 30;
+  stroke-dashoffset: 30;
+  animation: vs2Tick 3.6s ease-in-out infinite;
+  animation-delay: calc(var(--i) * .45s);
+}
+
+/* ---------- Titre et texte ---------- */
+
+main.vs2 .vs2-heading {
+  position: relative;
+  margin: 0;
+  padding: 0 34px;
+  font-weight: 700;
+  text-shadow: 0 0 16px rgba(210, 150, 255, .7), 0 3px 0 rgba(60, 10, 120, .6);
+}
+
+/* La taille du h1 commun est imposée ; elle se règle sur le texte. */
+.vs2-title {
+  display: block;
+  font-size: min(clamp(26px, 5cqh, 44px), 9.6cqw);
+  line-height: 1.08;
+  text-wrap: balance;
+}
+
+.vs2-heading::before,
+.vs2-heading::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 22px;
+  height: 26px;
+  background:
+    linear-gradient(#ff5fd2, #ff5fd2) 0 0 / 100% 4px no-repeat,
+    linear-gradient(#ff5fd2, #ff5fd2) 0 50% / 100% 4px no-repeat,
+    linear-gradient(#ff5fd2, #ff5fd2) 0 100% / 100% 4px no-repeat;
+  border-radius: 3px;
+  filter: drop-shadow(0 0 5px #ff5fd2);
+}
+
+.vs2-heading::before { left: 0; transform: translateY(-50%) skewY(-18deg); }
+.vs2-heading::after { right: 0; transform: translateY(-50%) skewY(18deg); }
+
+.vs2-text {
+  max-width: 100%;
+  margin: 0;
+  padding: clamp(8px, 1.4cqh, 13px) clamp(14px, 4cqw, 26px);
+  border: 2px solid rgba(160, 110, 255, .5);
+  border-radius: 999px;
+  background: rgba(40, 18, 100, .55);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08);
+  font-family: "DM Sans", system-ui, sans-serif;
+  font-size: min(clamp(12.5px, 1.9cqh, 16px), 3.9cqw);
+  font-weight: 600;
+  line-height: 1.3;
+  color: #efe6ff;
+}
+
+/* ---------- Barre de progression ---------- */
+
+.vs2-bar {
+  position: relative;
+  width: 100%;
+  max-width: 440px;
+  height: clamp(30px, 4.6cqh, 40px);
+  padding: 4px;
+  border: 2.5px solid transparent;
+  border-radius: 999px;
+  background:
+    linear-gradient(180deg, rgba(30, 10, 80, .96), rgba(20, 6, 60, .96)) padding-box,
+    linear-gradient(135deg, #e7a2ff, #a35cff 50%, #ff7bdc) border-box;
+  box-shadow: 0 0 20px rgba(190, 90, 255, .6), inset 0 2px 6px rgba(0, 0, 0, .4);
+}
+
+.vs2-track {
+  position: relative;
+  display: block;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 999px;
+}
+
+.vs2-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  display: block;
+  width: 0;
+  border-radius: inherit;
+  background:
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, .16) 0 10px, transparent 10px 20px),
+    linear-gradient(90deg, #8a2ff0, #c35cff 60%, #e889ff);
+  background-size: 28px 28px, 100% 100%;
+  box-shadow: 0 0 14px rgba(220, 110, 255, .8), inset 0 2px 0 rgba(255, 255, 255, .35);
+  transition: width .6s cubic-bezier(.22, .8, .25, 1);
+  animation: vs2Stripes 1s linear infinite;
+}
+
+/* Sans progression fournie par le serveur : une lueur qui avance et recommence. */
+.vs2-bar.is-indeterminate .vs2-fill {
+  width: 38%;
+  transition: none;
+  animation: vs2Stripes 1s linear infinite, vs2Sweep 1.6s cubic-bezier(.45, .05, .55, .95) infinite;
+}
+
+.vs2-percent {
+  position: absolute;
+  right: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: clamp(14px, 2.2cqh, 18px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, .6);
+}
+
+/* ---------- États ---------- */
+
+main.vs2[data-status="complete"] .vs2-fill { width: 100%; }
+main.vs2[data-status="paused"] .vs2-fill,
+main.vs2[data-status="paused"] .vs2-art,
+main.vs2[data-status="paused"] .vs2-lens { animation-play-state: paused; }
+main.vs2[data-status="paused"] .vs2-bar { filter: saturate(.55); }
+
+.vs2-retry {
+  min-height: 48px;
+  margin: 0;
+  padding: 10px 26px;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background:
+    linear-gradient(180deg, #c06bff 0%, #9238f0 50%, #6a1fc8 100%) padding-box,
+    linear-gradient(160deg, #ffd0fb, #e58cff 50%, #a35cff) border-box;
+  box-shadow: 0 0 18px rgba(190, 90, 255, .7);
+  color: #fff;
+  font: 600 17px/1.1 "Fredoka", "DM Sans", system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.vs2-retry:disabled { opacity: .6; cursor: default; }
+
+.vs2-wait {
+  margin: 0;
+  font-family: "DM Sans", system-ui, sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  color: #d9ccf5;
+}
+
+/* ---------- Animations ---------- */
+
+@keyframes vs2Float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+@keyframes vs2Scan {
+  0%, 100% { transform: translate(0, 0) rotate(0); }
+  50% { transform: translate(-10px, -12px) rotate(-6deg); }
+}
+
+@keyframes vs2Tick {
+  0%, 12% { stroke-dashoffset: 30; }
+  30%, 85% { stroke-dashoffset: 0; }
+  100% { stroke-dashoffset: 30; }
+}
+
+@keyframes vs2Stripes { to { background-position: 28px 0, 0 0; } }
+
+@keyframes vs2Sweep {
+  0% { transform: translateX(-105%); }
+  100% { transform: translateX(270%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vs2-art, .vs2-lens { animation: none; }
+  .vs2-tick { animation: none; stroke-dashoffset: 0; }
+  .vs2-fill { animation: none; }
+  /* Indéterminée : une lueur fixe qui « respire » doucement. */
+  .vs2-bar.is-indeterminate .vs2-fill { width: 100%; animation: vs2Breathe 2.4s ease-in-out infinite; }
+  @keyframes vs2Breathe { 0%, 100% { opacity: .45; } 50% { opacity: .85; } }
+}

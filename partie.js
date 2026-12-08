@@ -2337,166 +2337,139 @@ window.renderRoundWaiting=renderWaitingV1;try{renderRoundWaiting=renderWaitingV1
 (() => {
   "use strict";
 
+  /*
+   * Écran « Vérification des réponses » (entre la fin de manche et les
+   * résultats). Rien n'est décidé ici : la phase, la progression
+   * (validation.checked / validation.total) et la fin viennent du serveur
+   * (room:state). L'hôte garde « Réessayer » (validation:retry) si la
+   * vérification est en pause. Pas de bouton retour sur cet écran.
+   */
+  const view = { key:"" };
+
+  const ART =
+    '<svg class="vs2-art" viewBox="0 0 240 240" aria-hidden="true">' +
+      '<defs>' +
+        '<linearGradient id="vs2Board" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b78cff"/><stop offset=".55" stop-color="#7c3bf0"/><stop offset="1" stop-color="#5420c4"/></linearGradient>' +
+        '<linearGradient id="vs2Paper" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4ecff"/><stop offset="1" stop-color="#d9c8ff"/></linearGradient>' +
+        '<linearGradient id="vs2Clip" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe08a"/><stop offset="1" stop-color="#f6a41c"/></linearGradient>' +
+        '<linearGradient id="vs2Box" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6b3fe0"/><stop offset="1" stop-color="#3b1c9c"/></linearGradient>' +
+        '<radialGradient id="vs2Lens" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#4f7dff"/><stop offset=".7" stop-color="#2741c8"/><stop offset="1" stop-color="#1a2a8f"/></radialGradient>' +
+        '<linearGradient id="vs2Ring" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f1e6ff"/><stop offset="1" stop-color="#b89bf0"/></linearGradient>' +
+        '<linearGradient id="vs2Handle" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c2a6ff"/><stop offset="1" stop-color="#7f5ae0"/></linearGradient>' +
+      '</defs>' +
+      '<g class="vs2-board" transform="rotate(-6 110 130)">' +
+        '<rect x="44" y="52" width="140" height="170" rx="22" fill="#3b1696" opacity=".55" transform="translate(8 8)"/>' +
+        '<rect x="44" y="52" width="140" height="170" rx="22" fill="url(#vs2Board)"/>' +
+        '<rect x="58" y="70" width="112" height="140" rx="12" fill="url(#vs2Paper)"/>' +
+        '<path d="M92 50h44a8 8 0 0 1 8 8v12H84V58a8 8 0 0 1 8-8Z" fill="url(#vs2Clip)"/>' +
+        '<rect x="84" y="66" width="60" height="10" rx="5" fill="#f08c12"/>' +
+        '<circle cx="114" cy="50" r="11" fill="url(#vs2Clip)"/><circle cx="114" cy="50" r="5" fill="#5a2bc4"/>' +
+        [94, 128, 162].map((y, i) =>
+          '<g class="vs2-row" style="--i:' + i + '">' +
+            '<rect x="68" y="' + y + '" width="24" height="24" rx="6" fill="url(#vs2Box)"/>' +
+            '<path class="vs2-tick" d="M73 ' + (y + 12) + 'l5 5 10-11" fill="none" stroke="#2fe08a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>' +
+            '<rect x="100" y="' + (y + 4) + '" width="58" height="6" rx="3" fill="#a98be6"/>' +
+            '<rect x="100" y="' + (y + 14) + '" width="40" height="6" rx="3" fill="#c3adf2"/>' +
+          '</g>').join("") +
+      '</g>' +
+      '<g class="vs2-lens">' +
+        '<path d="M185 185l26 26" stroke="url(#vs2Handle)" stroke-width="16" stroke-linecap="round"/>' +
+        '<circle cx="162" cy="160" r="38" fill="url(#vs2Lens)" stroke="url(#vs2Ring)" stroke-width="11"/>' +
+        '<path d="M146 161l11 11 21-23" fill="none" stroke="#35e08a" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '<path d="M140 141a26 26 0 0 1 16-10" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="5" stroke-linecap="round"/>' +
+      '</g>' +
+    '</svg>';
+
+  function content(state) {
+    const validation = state.validation || {};
+    const status = validation.status === "complete" ? "complete"
+      : validation.status === "unavailable" ? "paused" : "checking";
+    const total = Math.max(0, Number(validation.total) || 0);
+    const checked = Math.max(0, Math.min(total, Number(validation.checked) || 0));
+    // Vraie progression seulement quand le serveur en fournit une ; sinon
+    // barre indéterminée (jamais de pourcentage inventé).
+    const percent = status === "complete" ? 100
+      : total > 0 && checked > 0 ? Math.floor((checked / total) * 100) : null;
+    const copy = status === "complete"
+      ? { title:"Vérification terminée !", text:"Affichage des résultats…" }
+      : status === "paused"
+        ? { title:"Vérification en pause", text:"La vérification prend plus de temps que prévu." }
+        : { title:"Vérification des réponses…", text:"Les réponses de tous les joueurs sont en cours de vérification." };
+    return { status, percent, ...copy };
+  }
+
+  function update(state) {
+    const c = content(state);
+    const main = document.querySelector("main.vs2");
+    main.dataset.status = c.status;
+    main.querySelector(".vs2-title").textContent = c.title;
+    main.querySelector(".vs2-text").textContent = c.text;
+    const bar = main.querySelector(".vs2-bar");
+    bar.classList.toggle("is-indeterminate", c.percent === null);
+    bar.setAttribute("aria-valuenow", c.percent === null ? "" : String(c.percent));
+    if (c.percent === null) bar.removeAttribute("aria-valuenow");
+    main.querySelector(".vs2-fill").style.width = c.percent === null ? "" : c.percent + "%";
+    main.querySelector(".vs2-percent").textContent = c.percent === null ? "" : c.percent + " %";
+  }
+
   function renderValidationV2() {
     clearInterval(session.timerHandle);
 
-    const state =
-      session.state;
+    const state = session.state;
+    const user = me();
+    if (!state || state.phase !== "validation") return;
 
-    const user =
-      me();
+    const c = content(state);
+    const canRetry = c.status === "paused" && !!user?.isHost;
+    // Même manche, même état d'affichage : mise à jour sur place (la barre et
+    // les animations continuent sans recommencer à chaque progression).
+    const key = [state.code, state.roundIndex, c.status === "paused", canRetry].join(":");
+    if (view.key === key && document.querySelector("main.vs2")) return update(state);
+    view.key = key;
 
-    if (
-      !state ||
-      state.phase !== "validation"
-    ) {
-      return;
-    }
+    setScreen(
+      '<main class="vsv1-screen vs2" data-status="' + c.status + '">' +
+        '<div class="vs2-backdrop" aria-hidden="true"></div>' +
+        '<div class="lw2-decor vs2-decor" aria-hidden="true"><span class="lw2-halo is-violet"></span><span class="lw2-halo is-magenta"></span><span class="lw2-tile is-a">A</span><span class="lw2-tile is-b">B</span><span class="lw2-tile is-c">C</span><span class="lw2-sparkles"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div>' +
+        '<header class="vs2-header"><div class="vs2-brand"><img src="/ptitbac.logo.png" alt="P’tit Bac" width="62" height="52"><span class="lw2-mode">CLASSIQUE</span></div></header>' +
+        '<section class="vs2-body" role="status" aria-live="polite">' +
+          '<div class="vs2-art-wrap">' + ART + '</div>' +
+          '<h1 class="vs2-heading"><span class="vs2-title">' + c.title + '</span></h1>' +
+          '<p class="vs2-text">' + c.text + '</p>' +
+          '<div class="vs2-bar' + (c.percent === null ? " is-indeterminate" : "") + '" role="progressbar" aria-label="Progression de la vérification" aria-valuemin="0" aria-valuemax="100"' +
+            (c.percent === null ? "" : ' aria-valuenow="' + c.percent + '"') + '>' +
+            '<span class="vs2-track"><i class="vs2-fill"' + (c.percent === null ? "" : ' style="width:' + c.percent + '%"') + '></i></span>' +
+            '<b class="vs2-percent">' + (c.percent === null ? "" : c.percent + " %") + '</b>' +
+          '</div>' +
+          (c.status === "paused"
+            ? (canRetry
+              ? '<button class="vs2-retry" id="vsv1Retry" type="button">↻ Réessayer</button>'
+              : '<p class="vs2-wait">L’hôte peut relancer la vérification.</p>')
+            : "") +
+        '</section>' +
+      '</main>'
+    );
 
-    const validation =
-      state.validation || {};
-
-    const unavailable =
-      validation.status ===
-      "unavailable";
-
-    const complete =
-      validation.status ===
-      "complete";
-
-    setScreen(`
-      <main class="vsv1-screen">
-        <button
-          class="vsv1-exit"
-          id="vsv1Exit"
-          type="button"
-          aria-label="Quitter la partie"
-        >
-          <img
-            src="/lobby-exit.png"
-            alt=""
-          >
-        </button>
-
-        <section
-          class="vsv1-simple"
-          role="status"
-          aria-live="polite"
-        >
-          <div
-            class="vsv1-spinner ${
-              complete
-                ? "is-complete"
-                : unavailable
-                  ? "is-error"
-                  : ""
-            }"
-          >
-            ${
-              complete
-                ? "✓"
-                : unavailable
-                  ? "!"
-                  : ""
-            }
-          </div>
-
-          <h1>
-            ${
-              complete
-                ? "Vérification terminée !"
-                : unavailable
-                  ? "Vérification en pause"
-                  : "Vérification des réponses…"
-            }
-          </h1>
-
-          ${
-            unavailable &&
-            user?.isHost
-              ? `
-                <button
-                  class="vsv1-retry"
-                  id="vsv1Retry"
-                  type="button"
-                >
-                  ↻ Réessayer
-                </button>
-              `
-              : ""
-          }
-        </section>
-      </main>
-    `);
-
-    document
-      .getElementById("vsv1Exit")
-      ?.addEventListener(
-        "click",
-        () =>
-          gameExitModal(
-            state,
-            user,
-            "vsv1"
-          )
-      );
-
-    document
-      .getElementById("vsv1Retry")
-      ?.addEventListener(
-        "click",
-        () => {
-          const button =
-            document.getElementById(
-              "vsv1Retry"
-            );
-
-          if (!socket.connected) {
-            return toast(
-              "Connexion interrompue. Attends la reconnexion."
-            );
-          }
-
-          if (button) {
-            button.disabled = true;
-          }
-
-          socket.emit(
-            "validation:retry",
-            {
-              code:state.code,
-              playerId:
-                session.playerId
-            }
-          );
-
-          setTimeout(() => {
-            const current = session.state;
-            const stillUnavailable =
-              current?.phase === "validation" &&
-              current?.validation?.status === "unavailable";
-
-            if (
-              socket.connected &&
-              button?.isConnected &&
-              stillUnavailable
-            ) {
-              button.disabled = false;
-              toast(
-                "La relance n’a pas été confirmée. Réessaie."
-              );
-            }
-          }, 8000);
+    document.getElementById("vsv1Retry")?.addEventListener("click", () => {
+      const button = document.getElementById("vsv1Retry");
+      if (!socket.connected) return toast("Connexion interrompue. Attends la reconnexion.");
+      if (button) button.disabled = true;
+      socket.emit("validation:retry", { code:state.code, playerId:session.playerId });
+      setTimeout(() => {
+        const current = session.state;
+        const stillUnavailable = current?.phase === "validation" && current?.validation?.status === "unavailable";
+        if (socket.connected && button?.isConnected && stillUnavailable) {
+          button.disabled = false;
+          toast("La relance n’a pas été confirmée. Réessaie.");
         }
-      );
+      }, 8000);
+    });
   }
 
-  window.renderValidation =
-    renderValidationV2;
+  window.renderValidation = renderValidationV2;
 
   try {
-    renderValidation =
-      renderValidationV2;
+    renderValidation = renderValidationV2;
   } catch {}
 })();
 
