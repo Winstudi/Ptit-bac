@@ -72,6 +72,6 @@ test("les bots ne comptent pas comme de vrais joueurs là où ils ne doivent pas
   assert.match(server, /const eligible = room\.players\.filter\(p => p\.connected && !p\.isBot\);/);
   // Revanche : humains uniquement.
   assert.match(read("rematch-v1.js"), /const humans = room => \(room\?\.players \|\| \[\]\)\.filter\(player => !player\.isBot\);/);
-  // Rendre le salon public impose de retirer les bots de test.
-  assert.match(server, /Retire les bots de test avant de rendre le salon public\./);
+  // Le passage privé → public n'existe plus.
+  assert.doesNotMatch(server, /room:setMode|rendre le salon public/);
 });

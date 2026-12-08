@@ -138,7 +138,7 @@ function matchmakingBotCount(room) {
 }
 
 function shouldFillRoom(room, maxPlayers = 6) {
-  if (!room || !["quick", "public"].includes(String(room.mode || ""))) return false;
+  if (!room || String(room.mode || "") !== "quick") return false;
   if (room.phase !== "lobby" || room.economyStartPending) return false;
   if (!Array.isArray(room.players) || room.players.length >= maxPlayers) return false;
   if (connectedHumanCount(room) < 1) return false;

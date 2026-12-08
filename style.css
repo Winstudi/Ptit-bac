@@ -129,7 +129,6 @@ h1{
   text-align: center;
   margin: 28px 0 58px;
 }
-.lobby-title{ text-align: center; font-size: 2rem; margin-bottom: 18px; }
 .code{
   display: block;
   width: 100%;
@@ -234,16 +233,7 @@ h1{
 }
 
 /* ===== Lobby V2 ===== */
-.lobby-screen{
-  padding-top: max(22px, env(safe-area-inset-top));
-  padding-bottom: max(28px, env(safe-area-inset-bottom));
-}
-.lobby-header{
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 22px;
-}
+
 .mini-brand{
   font-size: 1.75rem;
   font-weight: 900;
@@ -275,23 +265,10 @@ h1{
   letter-spacing: .09em;
   text-transform: uppercase;
 }
-.lobby-code{
-  border: 0;
-  background: transparent;
-  padding: 4px 0;
-  letter-spacing: .18em;
-  font-size: clamp(2.5rem, 12vw, 3.5rem);
-}
 .share-hint{
   margin: 7px 0 0;
   color: var(--muted);
   font-size: .9rem;
-}
-.lobby-stats{
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  margin: 14px 0 22px;
 }
 .stat-card{
   border: 2px solid var(--line);
@@ -311,9 +288,6 @@ h1{
   color: var(--muted);
   font-size: .76rem;
   font-weight: 700;
-}
-.lobby-section{
-  margin-top: 24px;
 }
 .section-head{
   display: flex;
@@ -335,19 +309,6 @@ h1{
   font-size: .78rem;
   font-weight: 900;
   color: var(--muted);
-}
-.lobby-players{
-  display: grid;
-  gap: 10px;
-}
-.lobby-player{
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  border: 2px solid var(--line);
-  border-radius: 22px;
-  padding: 12px 14px;
-  background: rgba(255,255,255,.48);
 }
 .bot-player{
   border-style: dashed;
@@ -407,12 +368,6 @@ h1{
 }
 .add-bot-btn:disabled{
   opacity: .55;
-}
-.lobby-footer{
-  margin-top: 28px;
-}
-.lobby-footer .btn{
-  width: 100%;
 }
 .footer-note{
   margin: 15px 0 0;
@@ -552,17 +507,13 @@ body{
 .info-strip small{ margin-top:2px; color:var(--muted); }
 
 /* LOBBY */
-.lobby-screen{ background:linear-gradient(180deg,rgba(243,233,255,.76),rgba(255,249,239,.9) 30%,rgba(255,250,242,.98)); }
-.lobby-screen::before{ content:""; position:absolute; width:230px;height:230px;right:-100px;top:-80px;border-radius:50%;background:rgba(132,91,246,.16);z-index:-1; }
+
 .mini-brand{ font-size:1.35rem; color:var(--ink); }
 .mini-brand span{ color:#7b5cff; }
 .room-badge{ background:rgba(255,255,255,.7); border:1px solid var(--line); }
 .room-hero{ border:0; border-radius:26px; background:rgba(255,255,255,.78); box-shadow:0 14px 35px rgba(66,43,120,.08); padding:18px; }
 .room-controller{ width:42px;height:42px;border-radius:14px;display:grid;place-items:center;margin:0 auto 7px;background:linear-gradient(145deg,#7454f2,#5f40df);box-shadow:0 8px 18px rgba(95,63,221,.2); }
-.lobby-code{ font-size:clamp(2rem,10vw,3rem); color:var(--purple-dark); }
-.lobby-stats{ gap:8px; }
 .stat-card{ border:0; background:rgba(255,255,255,.62); box-shadow:0 7px 18px rgba(61,43,109,.04); }
-.lobby-player{ border:0; box-shadow:0 8px 20px rgba(62,43,112,.06); background:rgba(255,255,255,.76); }
 .avatar{ border-radius:50%; box-shadow:inset 0 0 0 3px rgba(255,255,255,.45); }
 .avatar-0{ background:linear-gradient(145deg,#7655ef,#5030c5); }
 .avatar-1{ background:linear-gradient(145deg,#ff8fa7,#ea668a); }
@@ -608,9 +559,6 @@ body{
 .home-benefits,
 .form-card,
 .room-hero,
-.lobby-stats,
-.lobby-section,
-.lobby-footer,
 .sticky-action,
 .podium{ width:min(100%,560px); margin-left:auto; margin-right:auto; }
 }
@@ -1217,7 +1165,6 @@ body{
 .wallet-badge strong{font-size:1.12rem;line-height:1}
 .form-wallet-badge{position:absolute;right:clamp(18px,5vw,36px);top:clamp(18px,5vw,34px);z-index:4}
 .join-game-screen{position:relative}
-.lobby-wallet-badge{min-height:42px;padding:5px 11px;justify-self:end}
 .ref-room-meta{align-content:start}
 
 /* ===== V1.23 — résultats final redesign ===== */
@@ -1255,7 +1202,7 @@ body{
 
 @media(max-width:620px){
   .form-wallet-badge{top:16px;right:16px;min-height:42px;padding:6px 10px}.form-wallet-badge .game-coin{--coin-size:26px}.form-wallet-badge strong{font-size:1rem}
-  .ref-room-meta{gap:8px}.lobby-wallet-badge{min-height:38px}.lobby-wallet-badge .game-coin{--coin-size:25px}
+  .ref-room-meta{gap:8px}
   .result-topbar-v123{grid-template-columns:50px 1fr 88px}.result-logo-v123{width:105px;height:72px}.result-wallet-badge{min-width:82px;padding:6px 9px}.result-wallet-badge .game-coin{--coin-size:26px}.result-wallet-badge strong{font-size:.95rem}
   .result-title-v123{font-size:2.2rem;margin:2px 0 34px}
   .result-podium{gap:7px}.result-player-card{padding:42px 7px 14px;border-radius:22px;gap:7px}.result-place-1{min-height:315px;padding-top:62px}.result-place-2,
@@ -1395,26 +1342,6 @@ body{
 }
 
 /* ===== LOBBY SETTINGS V1.24 ===== */
-.lobby-settings-btn{
-  width:100%;
-  min-height:60px;
-  margin-top:10px;
-  border:0;
-  border-radius:22px;
-  padding:14px 16px;
-  background:rgba(255,255,255,.9);
-  color:#20184e;
-  display:grid;
-  grid-template-columns:auto 1fr auto;
-  align-items:center;
-  gap:10px;
-  text-align:left;
-  cursor:pointer;
-  box-shadow:0 8px 22px rgba(56,38,97,.05);
-}
-.lobby-settings-btn > span:first-child{ font-size:1.35rem; }
-.lobby-settings-btn strong{ font-size:1rem; }
-.lobby-settings-arrow{ color:#7655ef; font-size:1.8rem; line-height:1; }
 
 .room-settings-overlay{
   position:fixed;

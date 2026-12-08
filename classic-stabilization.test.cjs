@@ -61,7 +61,6 @@ test("roue : le son démarre avec l'animation, pas au clic (plus de décalage r�
 test("compte à rebours 3-2-1 : son préchargé et calé sur le temps déjà écoulé", () => {
   assert.doesNotMatch(salons, /new Audio\("\/ptitbac-countdown-neon\.mp3"\)/);
   assert.match(salons, /playGameSound\(COUNTDOWN_SOUND, \{ volume:COUNTDOWN_VOLUME, offsetMs:elapsed \}\)/);
-  assert.match(salons, /playGameSound\("\/ptitbac-countdown-neon\.mp3", \{ volume:0\.78, offsetMs:elapsed \}\)/);
 });
 
 test("préparation : chaque étape reçoit une réponse, reconnexion puis renvoi si besoin", () => {

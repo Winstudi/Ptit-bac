@@ -7,7 +7,7 @@ const fs = require("fs");
 const { Server } = require("socket.io");
 const { getPool: getDbPool, ensureDatabaseSchema, connectionHint } = require("./db.js");
 const { normalizeFrameId } = require("./frame-sync-server.js");
-const { isEconomyMode, isPublicRoomDiscoverable } = require("./room-mode-rules.js");
+const { isEconomyMode, normalizeRoomMode } = require("./room-mode-rules.js");
 const { createInventoryService, normalizeAvatarId } = require("./inventory-service.js");
 const { createProgressionService, validWalletToken: validProgressionToken, progressionFromTotalXp } = require("./progression-service.js");
 const { createWalletAtomicService } = require("./wallet-atomic-service.js");
@@ -1379,6 +1379,13 @@ function normalizeRestoredRoom(raw, persistedAt = Date.now()) {
     }))
   };
 
+  // L'ancien mode « salon public » (passage privé → public) n'existe plus :
+  // un tel salon sauvegardé avant la suppression revient en salon privé.
+  room.mode = normalizeRoomMode(source.mode);
+  if (source.mode === "public" && room.phase === "lobby") {
+    room.players = room.players.filter(player => !(player.isBot && player.botKind === "matchmaking"));
+  }
+
   const humanHosts = room.players.filter(player => !player.isBot && player.isHost);
   if (humanHosts.length !== 1) {
     let hostAssigned = false;
@@ -1842,7 +1849,6 @@ function publicRoom(room, viewerPlayerId = null) {
     searchMinMs: room.mode === "quick" ? PUBLIC_SEARCH_MIN_MS : 0,
     economyEnabled: isEconomyMode(room.mode),
     progressionEnabled: isEconomyMode(room.mode),
-    quickJoinable: isPublicRoomDiscoverable(room),
     phase: room.phase,
     rematch: rematchManager ? rematchManager.snapshot(room) : null,
     players: room.players.map(publicPlayer),
@@ -1964,7 +1970,7 @@ function setPlayerSocket(room, player, socket) {
   if (
     !player.isBot &&
     room.phase === "lobby" &&
-    ["public", "quick"].includes(room.mode)
+    room.mode === "quick"
   ) {
     if (publicBotEngine.connectedHumanCount(room) >= 2) {
       removeOneMatchmakingBot(room);
@@ -4097,7 +4103,7 @@ function joinGameRoom(socket, { code, name, avatar, frameId, friendCode, walletT
     );
     if (duplicateName) return cb({ ok: false, error: "Ce prénom est déjà utilisé." });
 
-    if (["public", "quick"].includes(room.mode)) {
+    if (room.mode === "quick") {
       removeOneMatchmakingBot(room);
     }
 
@@ -4306,18 +4312,6 @@ function scheduleMatchmakingBotFill(room) {
   publicBotFillTimers.set(room.code, timer);
 }
 
-function findPublicLobbyForQuick(walletToken) {
-  return [...rooms.values()]
-    .filter(room =>
-      isPublicRoomDiscoverable(room) &&
-      !room.players.some(player => !player.isBot && player.walletToken === walletToken)
-    )
-    .sort((a, b) =>
-      (b.players.length - a.players.length) ||
-      (Number(a.createdAt || 0) - Number(b.createdAt || 0))
-    )[0] || null;
-}
-
 const quickMatch = require("./quick-match-v2.js")({
   io,
   minSearchMs: PUBLIC_SEARCH_MIN_MS,
@@ -4352,37 +4346,12 @@ const quickMatch = require("./quick-match-v2.js")({
     if (state.lives < 1) throw new Error("Tu n’as plus de vie pour une partie rapide.");
     return {...profile,walletToken:result.token};
   },
-  admit(entry, peers, options = {}) {
+  admit(entry, peers) {
     let result;
     const reply = value => { result = value; };
 
     if (!peers.length) {
-      // Revanche : toujours un salon neuf, jamais un salon public existant.
-      const publicRoom = options.newRoom ? null : findPublicLobbyForQuick(entry.profile.walletToken);
-
-      if (publicRoom) {
-        const name = uniqueRoomPlayerName(publicRoom, entry.profile.name);
-        joinGameRoom(
-          entry.socket,
-          { ...entry.profile, name, code: publicRoom.code },
-          reply,
-          true
-        );
-
-        if (!result?.ok) {
-          throw new Error(result?.error || "Impossible de rejoindre le salon public.");
-        }
-
-        entry.code = result.code;
-        entry.playerId = result.playerId;
-
-        return {
-          ...result,
-          completed: true,
-          publicMatch: true
-        };
-      }
-
+      // Premier joueur d'un groupe (recherche ou revanche) : toujours un salon neuf.
       createGameRoom(
         entry.socket,
         {
@@ -4734,52 +4703,6 @@ io.on("connection", socket => {
     player.lobbyReady = payload.ready;
     emitRoom(room);
     cb({ok:true});
-  });
-  socket.on("room:setMode", (payload = {}, cb = () => {}) => {
-    const { room, player } = requireMember(socket, payload);
-
-    if (!room || !player?.isHost) {
-      return cb({ ok: false, error: "Seul l’hôte peut modifier le type du salon." });
-    }
-
-    if (room.phase !== "lobby" || room.mode === "quick" || room.economyStartPending) {
-      return cb({ ok: false, error: "Le type du salon ne peut plus être modifié." });
-    }
-
-    const nextMode = payload.mode === "public" ? "public" :
-      payload.mode === "private" ? "private" : "";
-
-    if (!nextMode) {
-      return cb({ ok: false, error: "Type de salon invalide." });
-    }
-
-    if (nextMode === "public" && room.players.some(
-      p => p.isBot && !publicBotEngine.isMatchmakingBot(p)
-    )) {
-      return cb({
-        ok: false,
-        error: "Retire les bots de test avant de rendre le salon public."
-      });
-    }
-
-    if (room.mode !== nextMode) {
-      room.mode = nextMode;
-      if (nextMode === "private") removeAllMatchmakingBots(room);
-      else scheduleMatchmakingBotFill(room);
-      room.players.forEach(p => { p.lobbyReady = false; });
-      room.progressionDistributed = false;
-      room.progressionDistributionPending = false;
-      room.progressionByPlayerId = {};
-      room.progressionDistributedAt = null;
-      room.entryDebited = false;
-      room.paidPlayerIds = [];
-      room.pot = 0;
-      room.gameSessionId = null;
-    }
-
-    const state = publicRoom(room, player.id);
-    cb({ ok: true, mode: room.mode, state });
-    emitRoom(room);
   });
   socket.on("room:updateSettings", ({ code, playerId, rounds, duration, categoryCount, categoryDifficulty }, cb = () => {}) => {
     const { room, player } = requireMember(socket, { code, playerId });

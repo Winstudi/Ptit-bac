@@ -35,7 +35,6 @@
     back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H6m5-6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>',
     lock: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.6" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="2.4"/></svg>',
-    globe: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 12h17M12 3.5c2.6 2.6 2.6 14.4 0 17M12 3.5c-2.6 2.6-2.6 14.4 0 17" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
     gear: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8Zm8.2 4.6-1.9.4a6.6 6.6 0 0 1-.7 1.7l1.1 1.6-1.6 1.6-1.6-1.1a6.6 6.6 0 0 1-1.7.7l-.4 1.9h-2.3l-.4-1.9a6.6 6.6 0 0 1-1.7-.7l-1.6 1.1-1.6-1.6 1.1-1.6a6.6 6.6 0 0 1-.7-1.7l-1.9-.4v-2.3l1.9-.4a6.6 6.6 0 0 1 .7-1.7L5 7.3l1.6-1.6 1.6 1.1a6.6 6.6 0 0 1 1.7-.7l.4-1.9h2.3l.4 1.9a6.6 6.6 0 0 1 1.7.7l1.6-1.1L18 7.3l-1.1 1.6a6.6 6.6 0 0 1 .7 1.7l1.9.4Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
     mic: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2.1"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21m-3.5 0h7" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg>',
     headphones: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v-3a8 8 0 0 1 16 0v3" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><rect x="3.5" y="14" width="4.5" height="6.5" rx="2" fill="none" stroke="currentColor" stroke-width="2.1"/><rect x="16" y="14" width="4.5" height="6.5" rx="2" fill="none" stroke="currentColor" stroke-width="2.1"/></svg>',
@@ -140,7 +139,7 @@
   /**
    * cfg = {
    *   variant: "classic" | "bomb", code, title, modeLabel,
-   *   privacy: { label, public, toggleable, busy },
+   *   privacy: { label },  (badge d'information, non cliquable)
    *   settings: [{ key, label, desc, icon, value, valueClass, kind, on, editable }],
    *   infoLines: [texte],
    *   players: [{ id, name, avatarHtml, frameId, level, isHost, isSelf, isBot,
@@ -167,13 +166,12 @@
             <div class="plv4-badges">
               <span class="plv4-mode-badge">${cfg.variant === "bomb" ? '<img src="/bombe-bomb.png" alt="" draggable="false">' : ""}${esc(cfg.modeLabel)}</span>
               <button
-                ${privacy.toggleable ? 'id="plModeToggle"' : ""}
                 class="plv4-privacy"
                 type="button"
-                ${privacy.toggleable && !privacy.busy ? "" : "disabled"}
-                aria-label="${privacy.toggleable ? "Passer le salon en mode public" : `Salon ${esc(String(privacy.label).toLowerCase())}`}"
-                title="${privacy.toggleable ? "Privé : accès par code ou invitation. Touche pour passer en public." : "Accès par code ou invitation"}"
-              >${privacy.public ? svg.globe : svg.lock}<span>${esc(privacy.label)}</span></button>
+                disabled
+                aria-label="Salon ${esc(String(privacy.label).toLowerCase())}"
+                title="Accès par code ou invitation"
+              >${svg.lock}<span>${esc(privacy.label)}</span></button>
             </div>
           </div>
           <button id="copyCode" class="plv4-code" type="button" aria-label="Copier le code du salon ${esc(cfg.code)}">

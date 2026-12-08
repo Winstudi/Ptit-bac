@@ -47,10 +47,7 @@
     ".friends-v3-avatar",
     ".chat-list-avatar",
     ".chat-header-avatar",
-    ".lobby-v5-avatar",
-    ".lobby-v5-host-avatar",
     ".lobby-v5-profile-avatar",
-    ".lobby-v5-invite-friend-avatar",
     ".pl-avatar",
     ".ptb-avatar-photo",
     ".avatar-emoji",
@@ -180,7 +177,6 @@
 
   function nearbyPlayerSeed(box) {
     const row = box.closest(
-      ".lobby-v5-player," +
       ".pl-player," +
       ".friends-v4-card," +
       ".friends-v2-card," +
@@ -189,8 +185,6 @@
     );
 
     const name = row?.querySelector(
-      ".lobby-v5-player-copy strong," +
-      ".pl-player-copy > strong," +
       ".friends-v2-card-main > strong," +
       ".chat-row-copy > strong," +
       "strong"
@@ -205,7 +199,6 @@
 
     const rawAvatar = directAvatarValue(box);
     const nearby = box.closest(
-      ".lobby-v5-player," +
       ".pl-player," +
       ".lobby-v5-profile-modal," +
       "article"

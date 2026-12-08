@@ -71,12 +71,6 @@ module.exports = function installQuickMatch({
     const snapshot = readySnapshot(group);
 
     for (const entry of group.entries) {
-      entry.socket.emit("quick:queued", {
-        count: snapshot.count,
-        readyCount: snapshot.readyCount,
-        deadline: snapshot.deadline
-      });
-
       entry.socket.emit("quick:ready-state", snapshot);
     }
   }

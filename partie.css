@@ -1075,8 +1075,6 @@ html.gameplay-flow,html.gameplay-flow body{
 
 .flow-screen .flow-content{flex:1 1 0!important;min-height:0!important;overflow-y:auto!important;overflow-x:hidden;overscroll-behavior:contain;padding:8px 2px}
 .flow-screen .pri-categories-panel{flex:0 1 auto!important;min-height:0!important;overflow-y:auto!important;overscroll-behavior:contain;margin:14px 0!important}
-.ptb-quick-game :is(.lobby-v5-host-card,.host-badge),
-.lobby-v5[data-mode="quick"] :is(.lobby-v5-host-card,.host-badge){display:none!important}
 
 .flow-enter{animation:flow-appear .18s ease-out}
 @keyframes flow-appear{from{opacity:.6;transform:translateY(4px)}to{opacity:1;transform:none}}

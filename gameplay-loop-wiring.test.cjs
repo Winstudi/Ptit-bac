@@ -408,5 +408,7 @@ test('la revanche passe par rematch-v1 et la recherche rapide existante', () => 
   assert.doesNotMatch(server, /game:rematchReady|game:restart|canRestartRoom|rematchReady/);
   assert.match(server, /socket\.on\("rematch:join"/);
   assert.match(server, /startGroup: \(list, options\) => quickMatch\.startGroup\(list, options\)/);
-  assert.match(server, /options\.newRoom \? null : findPublicLobbyForQuick/);
+  // Plus de salon « public » à rejoindre : un premier joueur ouvre toujours un salon rapide neuf.
+  assert.doesNotMatch(server, /findPublicLobbyForQuick|isPublicRoomDiscoverable|publicMatch/);
+  assert.match(server, /admit\(entry, peers\) \{[\s\S]*?if \(!peers\.length\) \{[\s\S]*?createGameRoom\(/);
 });

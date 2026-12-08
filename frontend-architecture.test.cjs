@@ -158,7 +158,7 @@ test("les assets canoniques restants sont chargés une seule fois", () => {
   }
 });
 
-test("le lobby possède directement le mode public et le compte à rebours", () => {
+test("le lobby possède directement le compte à rebours ; plus de passage privé → public", () => {
   const html = read("index.html");
   const publicFiles = JSON.parse(read("public-files.json"));
   const { BUNDLES } = require("./frontend-assets.cjs");
@@ -175,11 +175,11 @@ test("le lobby possède directement le mode public et le compte à rebours", () 
 
   assert.match(source, /typeof serverNowMs === "function"/);
   assert.match(source, /const remaining = deadline - lobbyNow\(\)/);
-  assert.match(source, /"room:setMode"/);
   assert.match(source, /"lobby:startCountdown"/);
-  assert.match(source, /id="plModeToggle"/);
+  assert.doesNotMatch(source, /room:setMode|plModeToggle|changeRoomMode|roomModeToggleMarkup/);
+  assert.doesNotMatch(read("private-lobby-v4.js"), /plModeToggle|toggleable/);
   assert.doesNotMatch(source, /stopImmediatePropagation/);
-  assert.match(css, /Salon privé\/public configurable/);
+  assert.doesNotMatch(css, /plModeToggle|pl-mode-toggle|pl-public-mode/);
 });
 
 test("le runtime UI tolère une socket absente ou déconnectée", () => {
@@ -397,24 +397,27 @@ test("validation et scoreboard ne rappellent plus un ancien renderer de secours"
   assert.match(scoreboard, /window\.renderScoreboard\s*=\s*render/);
 });
 
-test("le CSS du lobby privé ne repose plus sur une seconde couche d'override", () => {
-  const css = read("private-lobby.css");
+test("ancien écran de salon (lobby-v5 / pl-private-v3) retiré : code et styles", () => {
+  // Salon privé = composant commun (private-lobby-v4.js) ; partie publique =
+  // public-search-v1.js. L'ancien rendu, son habillage et ses styles ont été retirés.
   const lobby = read("lobby-screen-v4.js");
-
-  assert.equal((css.match(/html main\.lobby-v5\.pl-private\s*\{/g) || []).length, 2,
-    "une règle principale + une adaptation max-height sont attendues");
-  assert.equal((css.match(/\.pl-private \.pl-setting-grid \.lobby-v5-setting-card\s*\{/g) || []).length, 2,
-    "une règle principale + une adaptation max-height sont attendues");
-  assert.equal((css.match(/\.pl-private \.pl-avatar\s*\{/g) || []).length, 1);
-  assert.doesNotMatch(css, /\/\* Format compact, identique au fond des écrans de préparation\. \*\//);
-  assert.doesNotMatch(css, /\.pl-code\b/);
-
-  for (const className of [
-    "pl-header-code", "pl-social", "pl-share", "pl-mode-toggle",
-    "pl-setting-grid", "pl-player", "pl-empty", "pl-launch"
-  ]) {
-    assert.match(lobby, new RegExp(className));
-    assert.match(css, new RegExp(`\\.${className}\\b`));
+  const runtime = fs.readFileSync(path.join(root, "ui-runtime-v1.js"), "utf8");
+  const salonsAll = fs.readFileSync(path.join(root, "salons.js"), "utf8");
+  for (const legacy of ["ensurePrivateLobbyV2Styles", "lobbySettingsOverlay", "lobbyInviteOverlay", "data-lobby-inline-step"]) {
+    assert.doesNotMatch(lobby, new RegExp(legacy), legacy);
+  }
+  assert.doesNotMatch(salonsAll, /salon privé : habillage|salon rapide : compte à rebours/);
+  assert.doesNotMatch(runtime, /lobby-v5|pl-private-v3|pl-quick-v3|pl-public-mode|decoratePrivateLobbyV3|ensurePublicMatchesPrivateStyles/);
+  for (const file of ["private-lobby.css", "salons.css", "bandeaux.css", "style.css", "partie.css"]) {
+    const css = read(file);
+    assert.doesNotMatch(css, /main\.lobby-v5\b|\.lobby-v5[\s.{:\[]|pl-private-v3|pl-quick-v3|pl-public-mode|\.lobby-screen\b/, file);
+  }
+  // Ce qui reste utilisé par le salon actuel : fiche joueur et 3-2-1.
+  assert.match(lobby, /lobby-v5-profile-backdrop pl-profile-v2-backdrop/);
+  assert.match(read("private-lobby.css"), /\.lobby-start-countdown-card/);
+  // Vocal et chat du salon actuel toujours branchés.
+  for (const id of ["plVoiceMic", "plVoiceHeadphones", "plVoiceSettings", "plRoomChatOpen"]) {
+    assert.match(runtime, new RegExp(`closest\\?\\.\\("#${id}"\\)`), id);
   }
 });
 
@@ -592,7 +595,9 @@ test("salon privé V4 : composant commun Classique / Bombe", () => {
   assert.match(lobby, /window\.PtitBacPrivateLobby = Object\.freeze/);
   assert.match(salons, /PtitBacPrivateLobby\.markup\(classicPrivateConfig\(state, user\)\)/);
   assert.match(bomb, /lobby\.markup\(cfg\)/);
-  assert.match(salons, /state\.mode === "private" && window\.PtitBacPrivateLobby/, "uniquement le salon privé");
+  // Salon privé : toujours le composant commun ; partie publique : écran de recherche.
+  assert.match(salons, /function privateMarkup\(state, user\) \{\s*return window\.PtitBacPrivateLobby\.markup\(classicPrivateConfig\(state, user\)\);/);
+  assert.match(salons, /if \(state\.mode === "quick"\) return renderClassicPublicSearch\(state, user\);/);
 
   // Paramètres propres à chaque mode, jamais mélangés.
   for (const key of ["rounds", "categoryCount", "duration", "categoryDifficulty"]) assert.match(salons, new RegExp(`key: "${key}"`));
@@ -614,7 +619,7 @@ test("recherche publique V1 : composant commun, chat écrit sans vocal, paramèt
   const bomb = read("bombe.js");
 
   assert.match(search, /window\.PtitBacPublicSearch = Object\.freeze/);
-  assert.match(salons, /state\.mode === "quick" && window\.PtitBacPublicSearch/);
+  assert.match(salons, /if \(state\.mode === "quick"\) return renderClassicPublicSearch\(state, user\);/);
   assert.match(bomb, /search\.markup\(cfg\)/);
 
   // Mise à jour en place (pas de rendu complet à chaque arrivée).

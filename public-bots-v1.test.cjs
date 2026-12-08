@@ -3,7 +3,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const engine = require("./public-bot-engine-v1.cjs");
-const { isPublicRoomDiscoverable } = require("./room-mode-rules.js");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -56,18 +55,11 @@ test("un bot n'est ajouté qu'à un lobby public/rapide réellement vide d'adver
   }), false);
 });
 
-test("les salons publics restent découvrables avec un bot matchmaking mais pas un bot test", () => {
-  const room = bot => ({
-    mode:"public",
-    phase:"lobby",
-    economyStartPending:false,
-    players:[
-      { id:"h", isHost:true, isBot:false, connected:true },
-      bot
-    ]
-  });
-  assert.equal(isPublicRoomDiscoverable(room({ id:"b", isBot:true, botKind:"matchmaking", connected:true })), true);
-  assert.equal(isPublicRoomDiscoverable(room({ id:"b", isBot:true, botKind:"test", connected:true })), false);
+test("les bots matchmaking ne remplissent que les parties rapides (plus de salon « public »)", () => {
+  const room = mode => ({ mode, phase:"lobby", economyStartPending:false, players:[{ id:"h", isHost:true, isBot:false, connected:true }] });
+  assert.equal(engine.shouldFillRoom(room("quick")), true);
+  assert.equal(engine.shouldFillRoom(room("public")), false);
+  assert.equal(engine.shouldFillRoom(room("private")), false);
 });
 
 test("la progression matchmaking garde le XP humain et protège les récompenses", () => {
