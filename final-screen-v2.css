@@ -1,0 +1,800 @@
+/* =========================================================
+   P'tit Bac — Résultats finaux (mode Classique)
+   Rendu : partie.js, section final-screen-v1.js (renderFinishedV2).
+   Classe gardée pour app.js : .fsv1-screen (écran de partie).
+   Décor et badge CLASSIQUE partagés avec la roue (.lw2-*).
+
+   Pas de défilement de la page : l'écran est un conteneur de taille
+   (« fs2screen »). En-tête, annonce, podium, gains et boutons prennent une
+   hauteur calculée sur la hauteur disponible (cqh, bornée par clamp) ; le
+   classement final se partage le reste et passe sur deux colonnes quand une
+   colonne ne suffit plus. Le podium reste toujours visible.
+   Aucun !important.
+   ========================================================= */
+
+main.fsv1-screen.fs2 {
+  --u: calc(min(100vw, 480px) / 964);
+  --x: clamp(0px, calc(var(--game-height, 100svh) - 1632 * var(--u)), 420px);
+  --fs-pink: #ff5fd2;
+  --fs-magenta: #f05bff;
+  --fs-gold: #ffc83a;
+  --fs-silver: #c9d3ff;
+  --fs-bronze: #ff9a52;
+  --gap: clamp(5px, 1.2cqh, 14px);
+  position: relative;
+  isolation: isolate;
+  container: fs2screen / size;
+  gap: var(--gap);
+  color: #fff;
+  font-family: "Fredoka", "DM Sans", system-ui, sans-serif;
+}
+
+main.fs2 *,
+main.fs2 *::before,
+main.fs2 *::after { box-sizing: border-box; }
+
+main.fs2 > :not(.fs2-body) { flex-shrink: 0; }
+
+body:has(main.fs2) .economy-hud { display: none; }
+
+/* ---------- Fond et décor ---------- */
+
+.fs2-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background:
+    radial-gradient(ellipse 75% 26% at 50% 36%, rgba(255, 180, 60, .14), transparent 72%),
+    radial-gradient(ellipse 80% 18% at 50% 100%, rgba(190, 70, 255, .38), transparent 70%),
+    radial-gradient(ellipse 70% 18% at 50% 4%, rgba(150, 70, 255, .30), transparent 72%),
+    linear-gradient(180deg, #1b0b50 0%, #1f0f5a 45%, #140a3e 100%);
+}
+
+main.fs2 .lw2-tile.is-a { left: calc(220 * var(--u)); top: calc(60 * var(--u)); }
+main.fs2 .lw2-tile.is-b { left: calc(160 * var(--u)); right: auto; top: calc(130 * var(--u)); }
+main.fs2 .lw2-tile.is-c { left: auto; right: calc(220 * var(--u)); top: calc(50 * var(--u)); }
+
+/* ---------- En-tête ---------- */
+
+.fs2-header {
+  --hh: clamp(36px, 7cqh, 60px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+}
+
+.fs2-back {
+  justify-self: start;
+  width: 52px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 2px solid transparent;
+  border-radius: 14px;
+  background:
+    linear-gradient(180deg, rgba(42, 18, 100, .92), rgba(24, 10, 66, .92)) padding-box,
+    linear-gradient(135deg, #d58bff, #8a4cff 55%, #ff5fd2) border-box;
+  box-shadow: 0 0 14px rgba(179, 92, 255, .5), inset 0 1px 0 rgba(255, 255, 255, .12);
+  cursor: pointer;
+}
+
+.fs2-back img { width: 28px; height: 26px; object-fit: contain; filter: drop-shadow(0 0 6px rgba(200, 120, 255, .6)); }
+.fs2-back:active { transform: scale(.95); }
+
+.fs2-brand {
+  grid-column: 2;
+  display: grid;
+  justify-items: center;
+  margin-top: -4px;
+}
+
+.fs2-brand img {
+  display: block;
+  width: auto;
+  height: var(--hh);
+  filter: drop-shadow(0 0 10px rgba(190, 90, 255, .6));
+}
+
+.fs2-brand .lw2-mode { margin-top: -9px; }
+
+/* ---------- Corps ---------- */
+
+main.fs2 .fs2-body {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--gap);
+  overflow: hidden;
+}
+
+main.fs2 .fs2-body > :not(.fs2-ranking) { flex-shrink: 0; }
+
+/* ---------- Annonce du vainqueur ---------- */
+
+.fs2-heading {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  text-align: center;
+}
+
+.fs2-heading small {
+  font-size: clamp(11px, 1.7cqh, 14px);
+  font-weight: 600;
+  letter-spacing: .32em;
+  color: #d9ccf5;
+}
+
+main.fs2 .fs2-heading h1 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: 100%;
+  margin: 0;
+  font-weight: 700;
+  text-shadow: 0 0 14px rgba(200, 140, 255, .55), 0 3px 0 rgba(60, 10, 120, .6);
+}
+
+/* La taille du h1 commun est imposée ; elle se règle sur le texte. */
+.fs2-headline {
+  min-width: 0;
+  font-size: min(clamp(19px, 3.5cqh, 30px), 6.6cqw);
+  line-height: 1.12;
+  text-wrap: balance;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.fs2-winner-name {
+  color: var(--fs-magenta);
+  text-shadow: 0 0 12px rgba(240, 91, 255, .85), 0 0 26px rgba(200, 60, 255, .5), 0 3px 0 rgba(70, 0, 110, .6);
+  overflow-wrap: anywhere;
+}
+
+.fs2-laurel { flex: 0 0 auto; width: clamp(14px, 2.6cqh, 24px); color: var(--fs-gold); filter: drop-shadow(0 0 6px rgba(255, 190, 60, .6)); }
+.fs2-laurel svg { display: block; width: 100%; height: auto; }
+.fs2-laurel.is-right svg { transform: scaleX(-1); }
+
+/* ---------- Podium ---------- */
+
+.fs2-podium {
+  --pod: clamp(132px, 25.5cqh, 290px);
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1.18fr 1fr;
+  grid-template-areas: "left center right";
+  align-items: end;
+  height: var(--pod);
+  padding: 0 2px;
+}
+
+/* Avec un classement complémentaire, le podium cède un peu de hauteur. */
+main.fs2.has-ranking .fs2-podium { --pod: clamp(112px, 23cqh, 270px); }
+
+.fs2-rays {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: calc(var(--pod) * 1.3);
+  height: calc(var(--pod) * .9);
+  transform: translateX(-50%);
+  z-index: -1;
+  background: conic-gradient(from 180deg at 50% 40%, transparent 0 20deg, rgba(255, 200, 90, .16) 28deg, transparent 36deg 60deg, rgba(220, 120, 255, .14) 70deg, transparent 80deg 280deg, rgba(220, 120, 255, .14) 290deg, transparent 300deg 324deg, rgba(255, 200, 90, .16) 332deg, transparent 340deg);
+  mask: radial-gradient(circle at 50% 40%, #000 20%, transparent 68%);
+  pointer-events: none;
+}
+
+.fs2-podium-floor {
+  position: absolute;
+  left: 2%;
+  right: 2%;
+  bottom: -4px;
+  height: 18px;
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 50%, rgba(190, 90, 255, .7), rgba(110, 40, 220, .35) 55%, transparent 72%);
+  filter: blur(2px);
+}
+
+.fs2-place {
+  --tone: var(--fs-silver);
+  --av: calc(var(--pod) * .33);
+  --ped: calc(var(--pod) * .34);
+  position: relative;
+  display: grid;
+  justify-items: center;
+  min-width: 0;
+}
+
+.fs2-place.slot-left { grid-area: left; }
+.fs2-place.slot-center { grid-area: center; z-index: 1; }
+.fs2-place.slot-right { grid-area: right; }
+
+.fs2-place.place-1 { --tone: var(--fs-gold); --av: calc(var(--pod) * .42); --ped: calc(var(--pod) * .4); }
+.fs2-place.place-2 { --tone: var(--fs-silver); }
+.fs2-place.place-3 { --tone: var(--fs-bronze); --ped: calc(var(--pod) * .3); }
+/* Égalité à la première place : la carte de gauche reste dorée mais moins haute. */
+.fs2-place.place-1.slot-left,
+.fs2-place.place-1.slot-right { --av: calc(var(--pod) * .36); --ped: calc(var(--pod) * .36); }
+
+.fs2-place-avatar {
+  position: relative;
+  width: var(--av);
+  height: var(--av);
+  margin-bottom: calc(var(--av) * -.14);
+  z-index: 1;
+}
+
+.fs2-avatar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 3px;
+  border: 3px solid var(--tone);
+  border-radius: 24%;
+  background: linear-gradient(145deg, #8c55ff, #4b23b8);
+  box-shadow: 0 0 16px color-mix(in srgb, var(--tone) 60%, transparent);
+  overflow: hidden;
+}
+
+.fs2-avatar-img,
+.fs2-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 18%;
+}
+
+.fs2-place.place-1 .fs2-avatar {
+  border-width: 4px;
+  box-shadow: 0 0 22px rgba(255, 200, 60, .85), 0 0 46px rgba(255, 170, 40, .45);
+}
+
+.fs2-crown {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--av) * -.36);
+  width: calc(var(--av) * .5);
+  height: auto;
+  transform: translateX(-50%);
+  filter: drop-shadow(0 0 8px rgba(255, 200, 60, .9));
+  z-index: 2;
+}
+
+.fs2-medal {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--av) * -.12);
+  display: grid;
+  place-items: center;
+  width: clamp(24px, calc(var(--av) * .34), 42px);
+  height: clamp(24px, calc(var(--av) * .34), 42px);
+  transform: translateX(-50%);
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 30%, #fff, var(--tone) 55%, color-mix(in srgb, var(--tone) 60%, #000));
+  color: #2b1450;
+  font-size: clamp(13px, calc(var(--av) * .2), 24px);
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 0 10px color-mix(in srgb, var(--tone) 70%, transparent);
+  z-index: 2;
+}
+
+.fs2-pedestal {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  width: 100%;
+  /* Le haut du socle passe sous l'avatar et la médaille (≈ 0,28 × avatar). */
+  min-height: max(var(--ped), calc(var(--av) * .28 + 46px));
+  grid-auto-rows: max-content;
+  padding: calc(var(--av) * .28) 4px 4px;
+  border: 2px solid color-mix(in srgb, var(--tone) 55%, #8a4cff);
+  border-bottom: 0;
+  border-radius: 50% 50% 8px 8px / 16% 16% 8px 8px;
+  background:
+    radial-gradient(ellipse 80% 22% at 50% 0%, color-mix(in srgb, var(--tone) 35%, transparent), transparent 70%),
+    linear-gradient(180deg, rgba(110, 54, 210, .95), rgba(56, 22, 130, .95));
+  box-shadow: inset 0 4px 10px rgba(255, 255, 255, .12), 0 0 14px rgba(160, 80, 255, .35);
+}
+
+.fs2-place.place-1 .fs2-pedestal {
+  background:
+    radial-gradient(ellipse 80% 24% at 50% 0%, rgba(255, 210, 90, .55), transparent 70%),
+    linear-gradient(180deg, rgba(134, 62, 226, .98), rgba(66, 24, 150, .98));
+}
+
+.fs2-place-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: clamp(13px, calc(var(--pod) * .075), 21px);
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.fs2-place.place-1 .fs2-place-name { font-size: clamp(14px, calc(var(--pod) * .085), 24px); }
+
+.fs2-place-score {
+  padding: 1px 12px;
+  border: 2px solid color-mix(in srgb, var(--tone) 70%, #c08bff);
+  border-radius: 999px;
+  background: rgba(20, 8, 60, .55);
+  font-size: clamp(12px, calc(var(--pod) * .065), 18px);
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.fs2-place.place-1 .fs2-place-score { color: var(--fs-gold); }
+
+.fs2-you {
+  padding: 0 6px;
+  border: 1.5px solid rgba(214, 170, 255, .85);
+  border-radius: 7px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #efe2ff;
+}
+
+/* Petit podium : l'étiquette « Toi » laisse la place au nom et au score. */
+@container fs2screen (max-height: 640px) {
+  .fs2-pedestal .fs2-you { display: none; }
+  .fs2-place.is-me .fs2-avatar { outline: 2px solid #fff; outline-offset: 2px; }
+}
+
+/* ---------- Classement final ---------- */
+
+.fs2-ranking,
+.fs2-gains {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(4px, .9cqh, 10px);
+  padding: clamp(6px, 1.1cqh, 12px) 10px;
+  border: 2px solid transparent;
+  border-radius: 22px;
+  background:
+    linear-gradient(170deg, rgba(42, 16, 104, .92), rgba(24, 10, 70, .94)) padding-box,
+    linear-gradient(160deg, #e08bff, #9a4cff 45%, #ff6fd8) border-box;
+  box-shadow: 0 0 20px rgba(190, 90, 255, .45), inset 0 1px 0 rgba(255, 255, 255, .1);
+}
+
+.fs2-ranking { flex: 0 1 auto; min-height: 0; }
+
+.fs2-ranking > header,
+.fs2-gains > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.fs2-section-icon { width: 22px; height: 22px; color: #c98bff; flex: 0 0 auto; }
+.fs2-section-icon.is-gift { color: #d58bff; }
+.fs2-section-icon svg { display: block; width: 100%; height: 100%; }
+
+main.fs2 :is(.fs2-ranking, .fs2-gains) h2 {
+  flex: 1;
+  margin: 0;
+  font-size: clamp(15px, 2.4cqh, 20px);
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.fs2-ranking > header small { font-size: 13px; color: #d9ccf5; }
+
+.fs2-rows-wrap {
+  container: fs2rows / size;
+  flex: 0 1 calc(var(--rows, 1) * 50px);
+  min-height: 0;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+
+.fs2-rows-wrap::-webkit-scrollbar { display: none; }
+.fs2-rows-wrap:has(.r-2) { --rows: 2; }
+.fs2-rows-wrap:has(.r-3) { --rows: 3; }
+.fs2-rows-wrap:has(.r-4) { --rows: 4; }
+.fs2-rows-wrap:has(.r-5) { --rows: 5; }
+.fs2-rows-wrap:has(.r-6) { --rows: 6; }
+
+.fs2-rows {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr));
+  grid-auto-rows: minmax(var(--min-row, 36px), 44px);
+  gap: 5px;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  align-content: start;
+}
+
+/* Deux colonnes quand chaque ligne passerait sous 36 px (n × 36 + écarts). */
+@container fs2rows (max-height: 76px)  { .fs2-rows.r-2 { --cols: 2; --min-row: 34px; } }
+@container fs2rows (max-height: 117px) { .fs2-rows.r-3 { --cols: 2; --min-row: 34px; } }
+@container fs2rows (max-height: 158px) { .fs2-rows.r-4 { --cols: 2; --min-row: 34px; } }
+@container fs2rows (max-height: 199px) { .fs2-rows.r-5 { --cols: 2; --min-row: 34px; } }
+@container fs2rows (max-height: 240px) { .fs2-rows.r-6 { --cols: 2; --min-row: 34px; } }
+
+.fs2-row {
+  --tone: rgba(196, 160, 255, .4);
+  container: fs2row / inline-size;
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 12px 2px 8px;
+  border: 2px solid var(--tone);
+  border-radius: 14px;
+  background: linear-gradient(90deg, rgba(70, 34, 150, .6), rgba(44, 20, 106, .6));
+}
+
+.fs2-row.place-1 { --tone: rgba(255, 200, 58, .85); background: linear-gradient(90deg, rgba(120, 80, 40, .55), rgba(60, 26, 110, .6)); box-shadow: 0 0 10px rgba(255, 190, 60, .25); }
+.fs2-row.is-me { background: linear-gradient(90deg, rgba(96, 48, 180, .7), rgba(64, 28, 140, .7)); }
+
+.fs2-row-rank {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 26px;
+  font-size: 17px;
+  font-weight: 700;
+  color: #d9ccf5;
+}
+
+.fs2-row.place-1 .fs2-row-rank { color: var(--fs-gold); }
+.fs2-row.place-2 .fs2-row-rank { color: var(--fs-silver); }
+.fs2-row.place-3 .fs2-row-rank { color: var(--fs-bronze); }
+.fs2-row-rank img { width: 20px; height: auto; }
+
+.fs2-avatar.is-small {
+  --tone: rgba(214, 170, 255, .8);
+  width: 30px;
+  height: 30px;
+  padding: 1px;
+  border-width: 2px;
+  border-radius: 9px;
+  box-shadow: none;
+}
+
+.fs2-row-name {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fs2-row-name strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.fs2-row-score {
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.fs2-row.place-1 .fs2-row-score { color: var(--fs-gold); }
+
+/* Case étroite (deux colonnes) : tailles réduites, « Toi » devient un liseré. */
+@container fs2row (max-width: 190px) {
+  .fs2-row { gap: 5px; padding: 1px 8px 1px 5px; }
+  .fs2-row-rank { min-width: 0; font-size: 14px; }
+  .fs2-row-rank img { display: none; }
+  .fs2-avatar.is-small { width: 24px; height: 24px; border-radius: 7px; }
+  .fs2-row-name strong { font-size: 13px; }
+  .fs2-row-name small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .fs2-row-score { font-size: 13px; }
+}
+
+/* Récapitulatif (3 joueurs ou moins) : déjà sur le podium, masqué si la place manque. */
+@container fs2screen (max-height: 799px) {
+  .fs2-ranking.is-recap { display: none; }
+}
+
+/* ---------- Tes gains ---------- */
+
+.fs2-gains-grid {
+  display: grid;
+  grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
+  gap: 8px;
+}
+
+.fs2-xp-card,
+.fs2-level-card {
+  min-width: 0;
+  padding: clamp(5px, 1cqh, 10px) 10px;
+  border: 1.5px solid rgba(196, 140, 255, .45);
+  border-radius: 14px;
+  background: rgba(20, 8, 60, .5);
+}
+
+.fs2-xp-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fs2-xp-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: clamp(32px, 5.4cqh, 46px);
+  height: clamp(32px, 5.4cqh, 46px);
+  border: 2px solid #d9a8ff;
+  border-radius: 12px;
+  background: linear-gradient(160deg, #9a4cff, #5b1fc8);
+  box-shadow: 0 0 12px rgba(180, 90, 255, .6);
+  font-size: clamp(12px, 2cqh, 16px);
+  font-weight: 700;
+}
+
+.fs2-xp-card strong {
+  display: block;
+  font-size: clamp(17px, 2.8cqh, 24px);
+  font-weight: 700;
+  line-height: 1.1;
+  color: #e9a2ff;
+  white-space: nowrap;
+}
+
+.fs2-xp-card small {
+  display: block;
+  font-family: "DM Sans", system-ui, sans-serif;
+  font-size: 11px;
+  line-height: 1.2;
+  font-weight: 600;
+  color: #d9ccf5;
+}
+
+.fs2-level-card { display: grid; gap: 4px; align-content: center; }
+
+.fs2-level-head,
+.fs2-level-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.fs2-level-head strong { font-size: 14px; font-weight: 600; white-space: nowrap; }
+.fs2-level-head span { font-size: 12px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.fs2-level-track {
+  height: 9px;
+  overflow: hidden;
+  border: 1.5px solid rgba(214, 160, 255, .6);
+  border-radius: 999px;
+  background: rgba(10, 4, 34, .7);
+}
+
+.fs2-level-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #8a3cf0, #ff6fd8);
+  box-shadow: 0 0 8px rgba(240, 100, 255, .7);
+}
+
+.fs2-level-foot small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: "DM Sans", system-ui, sans-serif;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: #d9ccf5;
+}
+
+
+.fs2-level-card.is-level-up { border-color: rgba(255, 200, 60, .8); box-shadow: 0 0 12px rgba(255, 190, 60, .35); }
+
+.fs2-gains-note {
+  margin: 0;
+  font-family: "DM Sans", system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  color: #d9ccf5;
+}
+
+/* Étroit : le texte « Encore … » passe sous la barre, en entier. */
+@container fs2screen (max-width: 359px) {
+  .fs2-gains-grid { grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 6px; }
+  .fs2-xp-card { gap: 6px; padding-inline: 6px; }
+  .fs2-xp-card small { font-size: 10.5px; }
+  .fs2-level-card { padding-inline: 7px; }
+  .fs2-level-foot small { white-space: normal; }
+}
+
+/* ---------- Boutons ---------- */
+
+.fs2-actions {
+  display: grid;
+  gap: clamp(6px, 1.1cqh, 12px);
+  padding: 0 2px;
+}
+
+.fs2-replay {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  min-height: clamp(56px, 8cqh, 72px);
+  margin: 0;
+  padding: 6px 16px;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background:
+    linear-gradient(180deg, #c06bff 0%, #9238f0 50%, #6a1fc8 100%) padding-box,
+    linear-gradient(160deg, #ffd0fb, #e58cff 50%, #a35cff) border-box;
+  box-shadow: 0 0 24px rgba(190, 90, 255, .8), 0 8px 18px rgba(10, 2, 40, .5), inset 0 3px 0 rgba(255, 255, 255, .35);
+  color: #fff;
+  font-family: "Fredoka", "DM Sans", system-ui, sans-serif;
+  text-shadow: 0 2px 3px rgba(0, 0, 0, .3);
+  cursor: pointer;
+}
+
+.fs2-replay-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: clamp(20px, 3.4cqh, 28px);
+  font-weight: 600;
+  line-height: 1.05;
+}
+
+.fs2-replay-title svg { width: 1.1em; height: 1.1em; }
+
+.fs2-replay-sub {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-family: "DM Sans", system-ui, sans-serif;
+  font-size: clamp(12px, 1.8cqh, 14px);
+  font-weight: 600;
+  line-height: 1.2;
+  color: #f3e6ff;
+  text-align: center;
+}
+
+.fs2-replay-time { font-variant-numeric: tabular-nums; }
+
+.fs2-spinner {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  border: 2.5px solid rgba(255, 255, 255, .35);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: fs2Spin .8s linear infinite;
+}
+
+.fs2-replay.is-joined,
+.fs2-replay.is-launching {
+  background:
+    linear-gradient(180deg, #a85cf0 0%, #7b2fd8 50%, #5a1ab0 100%) padding-box,
+    linear-gradient(160deg, #ffe39a, #ffc83a 50%, #e58cff) border-box;
+  cursor: default;
+}
+
+.fs2-replay.is-joined .fs2-replay-title { font-size: min(clamp(16px, 2.5cqh, 21px), 5.4cqw); white-space: nowrap; }
+.fs2-replay.is-launching .fs2-replay-title { font-size: min(clamp(15px, 2.3cqh, 19px), 4.9cqw); white-space: nowrap; }
+.fs2-replay.is-busy { opacity: .7; cursor: default; }
+.fs2-replay.is-error .fs2-replay-sub { color: #ffd0da; }
+.fs2-replay:not([aria-disabled="true"]):active { transform: scale(.98); }
+
+.fs2-home {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: clamp(44px, 5.8cqh, 54px);
+  margin: 0;
+  padding: 4px 16px;
+  border: 2px solid rgba(196, 140, 255, .8);
+  border-radius: 999px;
+  background: rgba(24, 12, 70, .85);
+  box-shadow: 0 0 12px rgba(160, 90, 255, .35);
+  color: #fff;
+  font: 600 clamp(16px, 2.5cqh, 21px)/1.1 "Fredoka", "DM Sans", system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.fs2-home svg { width: 26px; height: 26px; flex: 0 0 auto; color: #e6d4ff; }
+.fs2-home:active { transform: scale(.98); }
+
+/* Écran bas : le titre « Tes gains » s'efface (la carte dit « Expérience
+   gagnée »), la place va au classement. */
+@container fs2screen (max-height: 640px) {
+  .fs2-gains > header { display: none; }
+  .fs2-ranking > header small { display: none; }
+}
+
+/* ---------- Animations (une seule fois par partie) ---------- */
+
+main.fs2.is-intro .fs2-place { animation: fs2Rise .55s cubic-bezier(.2, .9, .3, 1.2) both; }
+main.fs2.is-intro .fs2-place.slot-left { animation-delay: .15s; }
+main.fs2.is-intro .fs2-place.slot-right { animation-delay: .28s; }
+main.fs2.is-intro .fs2-heading { animation: fs2Fade .5s ease-out both; }
+
+.fs2-place.place-1 .fs2-crown { animation: fs2Crown 2.6s ease-in-out infinite; }
+.fs2-place.place-1.slot-center .fs2-avatar { animation: fs2Glow 2.6s ease-in-out infinite; }
+
+@keyframes fs2Rise {
+  from { opacity: 0; transform: translateY(28px) scale(.92); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes fs2Fade {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes fs2Crown {
+  0%, 100% { transform: translateX(-50%) translateY(0) rotate(-3deg); }
+  50% { transform: translateX(-50%) translateY(-4px) rotate(3deg); }
+}
+
+@keyframes fs2Glow {
+  0%, 100% { box-shadow: 0 0 20px rgba(255, 200, 60, .75), 0 0 40px rgba(255, 170, 40, .35); }
+  50% { box-shadow: 0 0 30px rgba(255, 210, 80, .95), 0 0 60px rgba(255, 170, 40, .55); }
+}
+
+@keyframes fs2Spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  main.fs2 *, main.fs2 *::before { animation: none; }
+}
+
+/* ---------- Confettis (couche au-dessus de l'écran, créée par partie.js) ---------- */
+
+.fin-confetti-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.fin-confetti-piece {
+  position: absolute;
+  top: -16px;
+  left: var(--fin-left);
+  width: var(--fin-width);
+  height: var(--fin-height);
+  border-radius: var(--fin-round);
+  background: var(--fin-color);
+  opacity: 0;
+  animation: fs2Confetti var(--fin-duration) linear var(--fin-delay) forwards;
+}
+
+@keyframes fs2Confetti {
+  0% { opacity: 0; transform: translate3d(0, 0, 0) rotate(0); }
+  8% { opacity: 1; }
+  50% { transform: translate3d(calc(var(--fin-drift) * .5 + var(--fin-sway)), 50vh, 0) rotate(calc(var(--fin-spin) * .5)); }
+  92% { opacity: 1; }
+  100% { opacity: 0; transform: translate3d(var(--fin-drift), 105vh, 0) rotate(var(--fin-spin)); }
+}

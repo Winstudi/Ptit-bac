@@ -53,7 +53,6 @@
     ".lobby-v5-invite-friend-avatar",
     ".pl-avatar",
     ".wsv1-avatar",
-    ".fin-avatar",
     ".ptb-avatar-photo",
     ".avatar-emoji",
     ".cat-existing-chooser-avatar",
@@ -183,8 +182,6 @@
   function nearbyPlayerSeed(box) {
     const row = box.closest(
       ".wsv1-player," +
-      ".fin-row," +
-      ".fin-podium-card," +
       ".lobby-v5-player," +
       ".pl-player," +
       ".friends-v4-card," +
@@ -195,8 +192,6 @@
 
     const name = row?.querySelector(
       ".wsv1-player > strong," +
-      ".fin-player > strong," +
-      ".fin-podium-card > strong," +
       ".lobby-v5-player-copy strong," +
       ".pl-player-copy > strong," +
       ".friends-v2-card-main > strong," +
@@ -214,8 +209,6 @@
     const rawAvatar = directAvatarValue(box);
     const nearby = box.closest(
       ".wsv1-player," +
-      ".fin-row," +
-      ".fin-podium-card," +
       ".lobby-v5-player," +
       ".pl-player," +
       ".lobby-v5-profile-modal," +

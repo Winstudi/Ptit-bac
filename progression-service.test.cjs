@@ -8,7 +8,6 @@ const {
   progressionFromTotalXp,
   calculateRoomXp,
   rankingForPlayers,
-  TROPHY_REWARDS,
   createProgressionService
 } = require("./progression-service.js");
 
@@ -49,7 +48,7 @@ test("une partie rapide gagnée avec 6 réponses valides rapporte 42 XP", () => 
   assert.equal(xp.p1.xp, 42);
   assert.equal(xp.p1.rank, 1);
   assert.equal(xp.p1.validAnswers, 6);
-  assert.equal(xp.p1.trophies, 10);
+  assert.equal(xp.p1.trophies, 0);
 });
 
 test("5 manches, 25 réponses valides et deuxième place rapportent 112 XP", () => {
@@ -62,14 +61,13 @@ test("5 manches, 25 réponses valides et deuxième place rapportent 112 XP", () 
     ]
   }));
   assert.equal(xp.p2.xp, 112);
-  assert.equal(xp.p2.trophies, 6);
+  assert.equal(xp.p2.trophies, 0);
 });
 
-test("les trophées suivent le classement 10 / 6 / 3 / 1", () => {
-  assert.deepEqual({
-    first:TROPHY_REWARDS[1], second:TROPHY_REWARDS[2],
-    third:TROPHY_REWARDS[3], other:TROPHY_REWARDS.default
-  }, { first:10, second:6, third:3, other:1 });
+test("les trophées ne sont plus attribués en fin de partie", () => {
+  const xp = calculateRoomXp(room());
+  assert.ok(Object.values(xp).every(result => result.trophies === 0));
+  assert.equal(require("./progression-service.js").TROPHY_REWARDS, undefined);
 });
 
 test("le salon privé ne donne jamais d'XP", () => {
@@ -121,10 +119,10 @@ test("avec plusieurs humains le bot compte dans le classement mais ne reçoit ri
     ]
   }));
   assert.equal(xp.p1.rank, 2);
-  assert.equal(xp.p1.trophies, 6);
+  assert.equal(xp.p1.trophies, 0);
   assert.equal(xp.p1.xp, 34);
   assert.equal(xp.p2.rank, 3);
-  assert.equal(xp.p2.trophies, 3);
+  assert.equal(xp.p2.trophies, 0);
   assert.equal(xp.bot.xp, 0);
   assert.equal(xp.bot.eligible, false);
 });

@@ -6,7 +6,6 @@ const MAX_LEVEL = 50;
 const ROUND_XP = 10;
 const VALID_ANSWER_XP = 2;
 const RANK_BONUS = Object.freeze({ 1: 20, 2: 12, 3: 6 });
-const TROPHY_REWARDS = Object.freeze({ 1: 10, 2: 6, 3: 3, default: 1 });
 
 function validWalletToken(value) {
   const token = String(value || "").trim();
@@ -155,9 +154,9 @@ function calculateRoomXp(room) {
 
     results[player.id] = {
       xp,
-      trophies: competitiveHumanRewards
-        ? (TROPHY_REWARDS[rank] ?? TROPHY_REWARDS.default)
-        : 0,
+      // Les trophées ne sont plus attribués en fin de partie (décision produit,
+      // déc. 2026). Les colonnes restent en base, aucune donnée n'est supprimée.
+      trophies: 0,
       rank,
       validAnswers,
       rounds: completedRounds,
@@ -405,7 +404,6 @@ module.exports = {
   ROUND_XP,
   VALID_ANSWER_XP,
   RANK_BONUS,
-  TROPHY_REWARDS,
   validWalletToken,
   xpForNextLevel,
   totalXpForLevel,

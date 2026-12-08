@@ -48,7 +48,7 @@ test("la validation possède un délai maximal et un fallback", () => {
   assert.match(server, /resolvePendingWithoutAi/);
 });
 
-test("la fin de partie distribue XP et trophées via un événement idempotent", () => {
+test("la fin de partie distribue l’XP via un événement idempotent (colonnes trophées conservées)", () => {
   const progression = source("progression-service.js");
   assert.match(
     progression,

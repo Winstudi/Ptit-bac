@@ -369,20 +369,6 @@ function setScreen(html) {
       footerImage.width = 44;
       footerImage.height = 36;
     }
-    const scrollSelectors = screen.matches(".ssv1-screen")
-      ? ".ssv1-board-shell,.ssv1-winner"
-      : screen.matches(".fsv1-screen") ? ".fsv1-podium,.fsv1-ranking,.fsv1-stats,.fsv1-gain" : null;
-    if (scrollSelectors) {
-      const children = [...screen.querySelectorAll(scrollSelectors)];
-      if (children.length) {
-        const content = document.createElement("div");
-        content.className = "flow-content";
-        content.tabIndex = 0;
-        content.setAttribute("aria-label", "Résultats de la partie");
-        children[0].before(content);
-        children.forEach(child => content.append(child));
-      }
-    }
     if (previousScreen !== screen.className) screen.classList.add("flow-enter");
   }
   window.scrollTo({ top: previousScreen === screen?.className.replace(" flow-enter", "") ? previousScroll : 0, behavior: "instant" });

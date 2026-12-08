@@ -161,7 +161,7 @@
           type="button"
           aria-pressed="${publicMode ? "true" : "false"}"
           aria-label="${host ? `Passer le salon en mode ${nextLabel}` : `Salon ${label.toLowerCase()}`}"
-          title="${publicMode ? "Public : 1 vie, XP et trophées activés, visible en recherche rapide" : "Privé : gratuit, sans XP ni trophées, accès par code ou invitation"}"
+          title="${publicMode ? "Public : 1 vie, XP activée, visible en recherche rapide" : "Privé : gratuit, sans XP, accès par code ou invitation"}"
           ${host && !lobbyModeSwitching ? "" : "disabled"}
         >
           <span class="pl-mode-toggle-dot" aria-hidden="true"></span>

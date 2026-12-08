@@ -277,6 +277,86 @@ module.exports = function installQuickMatch({
     }
   }
 
+  /**
+   * Revanche : place d'un coup plusieurs joueurs dans un NOUVEAU groupe de
+   * recherche. Même chemin qu'une recherche normale (eligible → admit →
+   * quick:matched → update) : le premier crée un salon rapide neuf, les
+   * suivants le rejoignent, puis la recherche continue pour compléter
+   * (autres joueurs en recherche, bots après la recherche minimale).
+   * `prepare(entry)` est appelé juste avant d'admettre chaque joueur
+   * (sortie de l'ancien salon terminé).
+   */
+  async function startGroup(list = [], { prepare = async () => {} } = {}) {
+    const refused = [];
+    const pending = [];
+
+    for (const item of list) {
+      const socket = item?.socket;
+      const token = String(item?.profile?.walletToken || "");
+      if (!socket?.connected) {
+        refused.push({ item, error: "Connexion perdue avant la revanche." });
+        continue;
+      }
+      if (!/^[a-f0-9]{48}$/i.test(token)) {
+        refused.push({ item, error: "Profil introuvable pour la revanche." });
+        continue;
+      }
+      if (entries.has(socket.id) || tokenOwners.has(token)) {
+        refused.push({ item, error: "Ce profil recherche déjà une partie." });
+        continue;
+      }
+
+      const entry = { socket, profile: item.profile, token, ready: false, playerId: "", code: "", item };
+      entries.set(socket.id, entry);
+      tokenOwners.set(token, socket.id);
+
+      try {
+        entry.profile = await eligible(socket, item.profile);
+        pending.push(entry);
+      } catch (err) {
+        remove(entry);
+        refused.push({ item, error: err.message || "Revanche indisponible." });
+      }
+    }
+
+    const group = {
+      entries: new Set(),
+      timer: null,
+      searchTimer: null,
+      createdAt: Date.now(),
+      deadline: null,
+      starting: false,
+      matching: false
+    };
+    const joined = [];
+
+    for (const entry of pending) {
+      if (entries.get(entry.socket.id) !== entry || !entry.socket.connected) {
+        remove(entry);
+        refused.push({ item: entry.item, error: "Connexion perdue avant la revanche." });
+        continue;
+      }
+
+      try {
+        await prepare(entry);
+        const result = admit(entry, [...group.entries], { newRoom: true });
+        if (!result?.ok) throw new Error(result?.error || "Revanche interrompue.");
+        entry.group = group;
+        if (autoReady) entry.ready = true;
+        group.entries.add(entry);
+        groups.add(group);
+        entry.socket.emit("quick:matched", result);
+        joined.push(entry);
+      } catch (err) {
+        remove(entry);
+        refused.push({ item: entry.item, error: err.message || "Revanche interrompue." });
+      }
+    }
+
+    if (group.entries.size) update(group);
+    return { joined, refused, code: joined[0]?.code || "" };
+  }
+
   io.on("connection", socket => {
     socket.on("quick:join", async (profile = {}, cb = () => {}) => {
       if (entries.has(socket.id)) {
@@ -403,6 +483,7 @@ module.exports = function installQuickMatch({
   return {
     cancel,
     setReady,
+    startGroup,
     refreshByCode,
     isStarting,
     snapshotByCode,

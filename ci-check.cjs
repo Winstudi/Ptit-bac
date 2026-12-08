@@ -513,13 +513,9 @@ function checkEconomyConfiguration() {
 function checkGameplayProgression() {
   const progression = require(path.join(root, "progression-service.js"));
 
-  if (
-    progression.TROPHY_REWARDS?.[1] !== 10 ||
-    progression.TROPHY_REWARDS?.[2] !== 6 ||
-    progression.TROPHY_REWARDS?.[3] !== 3 ||
-    progression.TROPHY_REWARDS?.default !== 1
-  ) {
-    fail("barème trophées incorrect.");
+  // Les trophées ne sont plus attribués en fin de partie.
+  if (progression.TROPHY_REWARDS !== undefined) {
+    fail("barème trophées encore présent.");
   }
 
   const server = read("server.js");

@@ -2716,28 +2716,6 @@ try{renderScoreboard=render;}catch{}
       })[char]
     );
 
-  function avatar(player) {
-    const raw = String(player?.avatar || "");
-    const image =
-      window.PtitBacProfilePhoto?.isImageAvatar?.(raw) ||
-      /^data:image\//i.test(raw);
-
-    return (
-      '<span class="fin-avatar">' +
-        (
-          image
-            ? '<img src="' + esc(raw) + '" alt="" draggable="false">'
-            : '<span>' +
-                esc(
-                  raw ||
-                  String(player?.name || "?").slice(0, 1)
-                ) +
-              '</span>'
-        ) +
-      '</span>'
-    );
-  }
-
   const points = player =>
     Number(player?.score) || 0;
 
@@ -3165,418 +3143,296 @@ try{renderScoreboard=render;}catch{}
       );
   }
 
+  /* ---------- Écran « Résultats finaux » (v2) ----------
+   * Rendu complet ici, aucune retouche après coup : podium, classement
+   * final, gains (données de PtitBacProgression.finalRewards) et revanche.
+   * La revanche est entièrement gérée par le serveur (rematch:join,
+   * état diffusé dans room:state → rematch) ; l'écran n'affiche que cet état.
+   */
+  const finalView = { ticker:0, rematchError:"", joining:false, introKey:"" };
+
+  const ICON = {
+    replay:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16m0 4v-4h-4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    home:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5M6.5 9.8V19h4v-5h3v5h4V9.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    chart:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="12" width="4.5" height="9" rx="1.5" fill="currentColor"/><rect x="9.75" y="5" width="4.5" height="16" rx="1.5" fill="currentColor"/><rect x="16.5" y="9" width="4.5" height="12" rx="1.5" fill="currentColor"/></svg>',
+    gift:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="9" width="17" height="4" rx="1.2" fill="currentColor"/><rect x="5" y="13" width="14" height="8" rx="1.5" fill="currentColor" opacity=".85"/><path d="M12 9v12" stroke="#1d0d55" stroke-width="2"/><path d="M12 9c-1.5-3.5-5.5-4-5.5-1.5S10 9 12 9Zm0 0c1.5-3.5 5.5-4 5.5-1.5S14 9 12 9Z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
+    laurel:'<svg viewBox="0 0 40 80" aria-hidden="true"><path d="M30 76C14 62 10 40 18 6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><g fill="currentColor"><ellipse cx="11" cy="64" rx="8" ry="4" transform="rotate(35 11 64)"/><ellipse cx="8" cy="50" rx="8" ry="4" transform="rotate(15 8 50)"/><ellipse cx="8" cy="36" rx="8" ry="4" transform="rotate(-5 8 36)"/><ellipse cx="11" cy="22" rx="7" ry="3.6" transform="rotate(-25 11 22)"/><ellipse cx="25" cy="58" rx="7" ry="3.4" transform="rotate(-50 25 58)"/><ellipse cx="22" cy="44" rx="7" ry="3.4" transform="rotate(-65 22 44)"/></g></svg>'
+  };
+
+  // Même règle de classement qu'avant (et que le serveur) : score décroissant,
+  // les joueurs à égalité partagent le même rang ; ordre d'affichage par nom.
+  function rankPlayers(players) {
+    const ranked = [...players].sort((a, b) =>
+      points(b) - points(a) || String(a.name || "").localeCompare(String(b.name || "")));
+    return ranked.map(player => ({
+      player,
+      rank: ranked.findIndex(item => points(item) === points(player)) + 1
+    }));
+  }
+
+  function joinNames(names) {
+    if (names.length <= 1) return names.join("");
+    return names.slice(0, -1).join(", ") + " et " + names[names.length - 1];
+  }
+
+  function rematchView(state) {
+    const vote = state.rematch || { status:"idle", accepted:[] };
+    const accepted = Array.isArray(vote.accepted) ? vote.accepted : [];
+    const mine = accepted.includes(session.playerId) && ["open", "launching"].includes(vote.status);
+    const count = Number(vote.acceptedCount) || accepted.length;
+    const total = Math.max(1, Number(vote.total) || 0);
+    const ready = count + "/" + total + (count > 1 ? " joueurs prêts" : " joueur prêt") + " à rejouer";
+    // Un nouveau vote efface l'ancien message d'erreur.
+    if (vote.status === "open") finalView.rematchError = "";
+
+    if (vote.status === "launching") {
+      return mine
+        ? { cls:"is-launching", disabled:true, title:"Préparation de la nouvelle partie…", sub:"Création du salon et recherche de joueurs", spin:true }
+        : { cls:"is-busy", disabled:true, title:"Rejouer", sub:"Revanche en préparation…", spin:true };
+    }
+    if (vote.status === "open") {
+      return mine
+        ? { cls:"is-joined", disabled:true, pressed:true, title:"Tu participes à la revanche !", sub:ready, timer:true, spin:true }
+        : { cls:"is-open", title:"Rejouer", sub:ready + " · rejoins-les !", timer:true };
+    }
+    if (finalView.rematchError) {
+      return { cls:"is-error", title:"Rejouer", sub:finalView.rematchError };
+    }
+    if (vote.status === "done") {
+      const joined = Number(vote.lastResult?.joined) || 0;
+      return { cls:"is-idle", title:"Rejouer", sub:"Revanche lancée avec " + joined + " joueur" + (joined > 1 ? "s" : "") + ". Tu peux en lancer une autre." };
+    }
+    if (vote.status === "failed") {
+      return { cls:"is-error", title:"Rejouer", sub:vote.lastResult?.error || "La revanche n’a pas pu être lancée." };
+    }
+    return { cls:"is-idle", title:"Rejouer", sub:"Nouvelle partie publique avec ces joueurs" };
+  }
+
+  function rematchButtonMarkup(state) {
+    const view = rematchView(state);
+    return '<button type="button" id="finReplay" class="fs2-replay ' + view.cls + '"' +
+      (view.disabled ? ' aria-disabled="true"' : '') +
+      (view.pressed ? ' aria-pressed="true"' : '') + '>' +
+      '<span class="fs2-replay-title">' + (view.spin && view.cls === "is-launching" ? "" : ICON.replay) + esc(view.title) + '</span>' +
+      '<span class="fs2-replay-sub" role="status">' +
+        (view.spin ? '<i class="fs2-spinner" aria-hidden="true"></i>' : '') +
+        '<span>' + esc(view.sub) + '</span>' +
+        (view.timer ? ' <b id="finRematchTime" class="fs2-replay-time"></b>' : '') +
+      '</span>' +
+    '</button>';
+  }
+
+  function gainsMarkup(state) {
+    const info = window.PtitBacProgression?.finalRewards?.(state) || { enabled:false };
+    if (!info.enabled) {
+      return '<p class="fs2-gains-note">' + (state.mode === "private"
+        ? "Salon privé : aucun gain de progression pour cette partie."
+        : "Aucun gain de progression pour cette partie.") + '</p>';
+    }
+    if (info.loading) return '<p class="fs2-gains-note">Chargement de ta progression…</p>';
+    const xpText = info.maxLevel ? "Niveau maximum" : info.xpIntoLevel + " / " + info.xpForNext + " XP";
+    const remaining = info.maxLevel
+      ? "Niveau maximum atteint."
+      : info.remaining === 0
+        ? "Prochain niveau atteint !"
+        : "Encore " + info.remaining + " XP avant le niveau " + info.nextLevel;
+    const level = info.levelUp && info.level > info.fromLevel
+      ? "Niveau " + info.fromLevel + " → " + info.level
+      : "Niveau " + info.level;
+    return '<div class="fs2-gains-grid">' +
+      '<article class="fs2-xp-card"><b class="fs2-xp-icon">XP</b><div><strong>' +
+        (info.pending ? "…" : "+" + info.gainedXp + " XP") + '</strong><small>Expérience gagnée</small></div></article>' +
+      '<article class="fs2-level-card' + (info.levelUp ? " is-level-up" : "") + '">' +
+        '<div class="fs2-level-head"><strong>' + level + '</strong><span>' + xpText + '</span></div>' +
+        '<div class="fs2-level-track" role="progressbar" aria-label="Progression du niveau ' + info.level + '" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + Math.round(info.progressPercent) + '">' +
+          '<i class="fs2-level-fill" id="finXpFill" style="width:' + info.progressPercent + '%"></i></div>' +
+        '<div class="fs2-level-foot"><small>' + remaining + '</small></div>' +
+      '</article>' +
+    '</div>';
+  }
+
+  function refreshGains() {
+    const state = session.state;
+    const box = document.getElementById("finGains");
+    if (!box || state?.phase !== "finished") return;
+    box.innerHTML = gainsMarkup(state);
+    const info = window.PtitBacProgression?.finalRewards?.(state);
+    if (info?.enabled && !info.loading && !info.pending) {
+      window.PtitBacProgression?.animateFinalBar?.(document.getElementById("finXpFill"), info);
+    }
+  }
+  document.addEventListener("ptitbac:progression-updated", refreshGains);
+
+  function startRematchTicker(state) {
+    clearInterval(finalView.ticker);
+    const deadline = Number(state.rematch?.deadline) || 0;
+    if (!deadline || state.rematch?.status !== "open") return;
+    // Heure du serveur : le compte à rebours est le même sur tous les téléphones.
+    const offset = (Number(state.serverNow) || Date.now()) - Date.now();
+    const tick = () => {
+      const node = document.getElementById("finRematchTime");
+      if (!node) return clearInterval(finalView.ticker);
+      const left = Math.max(0, Math.ceil((deadline - (Date.now() + offset)) / 1000));
+      node.textContent = left + " s";
+    };
+    tick();
+    finalView.ticker = setInterval(tick, 250);
+  }
+
   function renderFinishedV2() {
     clearInterval(session.timerHandle);
 
     const state = session.state;
-    const user = me();
+    if (!state || state.phase !== "finished") return;
 
-    if (
-      !state ||
-      state.phase !== "finished"
-    ) {
-      return;
-    }
+    const ranked = rankPlayers(state.players || []);
+    const winners = ranked.filter(entry => entry.rank === 1).map(entry => entry.player);
+    const me = session.playerId;
+    const you = player => (player.id === me ? '<small class="fs2-you">Toi</small>' : "");
 
-    const ranked =
-      [...(state.players || [])].sort(
-        (a, b) =>
-          points(b) - points(a) ||
-          String(a.name || "").localeCompare(
-            String(b.name || "")
-          )
-      );
+    const winnerNames = winners.map(player => '<span class="fs2-winner-name">' + esc(player.name || "Joueur") + '</span>');
+    const headline = winners.length > 1
+      ? "Égalité ! " + joinNames(winnerNames) + " remportent la partie !"
+      : winners.length
+        ? winnerNames[0] + " remporte la partie !"
+        : "Partie terminée";
 
-    const rank = player =>
-      ranked.findIndex(
-        item =>
-          points(item) === points(player)
-      ) + 1;
+    // Podium : 2e à gauche, 1er au centre, 3e à droite. Jamais de place vide inventée.
+    const top = ranked.slice(0, 3);
+    const slots = top.length >= 3 ? [[top[1], "left"], [top[0], "center"], [top[2], "right"]]
+      : top.length === 2 ? [[top[1], "left"], [top[0], "center"]]
+        : top.map(entry => [entry, "center"]);
+    const podium = slots.map(([entry, slot]) => {
+      const place = Math.min(entry.rank, 3);
+      return '<article class="fs2-place place-' + place + ' slot-' + slot + (entry.player.id === me ? " is-me" : "") + '">' +
+        '<div class="fs2-place-avatar">' +
+          (entry.rank === 1 ? '<img class="fs2-crown" src="/admin-crown.png" alt="" aria-hidden="true">' : '') +
+          '<span class="fs2-avatar">' + avatarImg(entry.player) + '</span>' +
+          '<b class="fs2-medal" aria-label="' + entry.rank + (entry.rank === 1 ? "re" : "e") + ' place">' + entry.rank + '</b>' +
+        '</div>' +
+        '<div class="fs2-pedestal">' +
+          '<strong class="fs2-place-name">' + esc(entry.player.name || "Joueur") + '</strong>' + you(entry.player) +
+          '<span class="fs2-place-score">' + pts(entry.player) + '</span>' +
+        '</div>' +
+      '</article>';
+    }).join("");
 
-    const winners =
-      ranked.filter(
-        player =>
-          points(player) ===
-          points(ranked[0])
-      );
+    // Classement final : à partir de la 4e place. Avec 3 joueurs ou moins,
+    // récapitulatif complet (maquette), masqué sur les écrans bas.
+    const listed = ranked.length > 3 ? ranked.slice(3) : ranked;
+    const recap = ranked.length <= 3;
+    const rows = listed.map(entry =>
+      '<li class="fs2-row place-' + Math.min(entry.rank, 4) + (entry.player.id === me ? " is-me" : "") + '">' +
+        '<b class="fs2-row-rank">' + (entry.rank === 1 ? '<img src="/admin-crown.png" alt="">' : '') + entry.rank + '</b>' +
+        '<span class="fs2-avatar is-small">' + avatarImg(entry.player) + '</span>' +
+        '<span class="fs2-row-name"><strong>' + esc(entry.player.name || "Joueur") + '</strong>' + you(entry.player) + '</span>' +
+        '<span class="fs2-row-score">' + pts(entry.player) + '</span>' +
+      '</li>').join("");
+    const ranking = listed.length
+      ? '<section class="fs2-ranking' + (recap ? " is-recap" : "") + '" aria-labelledby="finRankingTitle">' +
+          '<header><span class="fs2-section-icon">' + ICON.chart + '</span><h2 id="finRankingTitle">Classement final</h2>' +
+          '<small>' + ranked.length + ' joueur' + (ranked.length > 1 ? "s" : "") + '</small></header>' +
+          '<div class="fs2-rows-wrap"><ol class="fs2-rows r-' + Math.min(listed.length, 6) + '">' + rows + '</ol></div>' +
+        '</section>'
+      : "";
 
-    const title =
-      winners.length > 1
-        ? "Victoire partagée : " +
-          winners
-            .map(player => player.name)
-            .join(" & ")
-        : winners.length
-          ? winners[0].name +
-            " remporte la partie !"
-          : "Partie terminée";
-
-    const top =
-      ranked.slice(0, 3);
-
-    const order =
-      top.length >= 3
-        ? [top[1], top[0], top[2]]
-        : top.length > 1
-          ? [top[1], top[0]]
-          : top;
-
-    const podium =
-      order.map(player => {
-        const playerRank =
-          rank(player);
-
-        return (
-          '<article class="fin-podium-card place-' +
-            Math.min(playerRank, 3) +
-          '">' +
-            '<div class="fin-medal">' +
-              playerRank +
-            '</div>' +
-
-            (
-              playerRank === 1
-                ? '<img class="fin-crown" src="/admin-crown.png" alt="" aria-hidden="true">'
-                : ""
-            ) +
-
-            avatar(player) +
-
-            '<strong>' +
-              esc(player.name) +
-            '</strong>' +
-
-            (
-              winners.length > 1 && playerRank === 1
-                ? '<span class="fin-you-slot">' +
-                    (
-                      player.id === session.playerId
-                        ? '<small class="fin-you">Toi</small>'
-                        : ""
-                    ) +
-                  '</span>'
-                : (
-                    player.id === session.playerId
-                      ? '<small class="fin-you">Toi</small>'
-                      : ""
-                  )
-            ) +
-
-            '<b>' +
-              pts(player) +
-            '</b>' +
-
-            '<div class="fin-pedestal" aria-hidden="true">' +
-              playerRank +
-            '</div>' +
-          '</article>'
-        );
-      }).join("");
-
-    /*
-      Le classement inférieur ne répète jamais les joueurs
-      déjà affichés sur le podium. Cela corrige notamment
-      les égalités à deux joueurs.
-    */
-    const podiumIds =
-      new Set(
-        top.map(player => String(player.id))
-      );
-
-    const rankingPlayers =
-      ranked.filter(
-        player =>
-          !podiumIds.has(String(player.id))
-      );
-
-    const rows =
-      rankingPlayers.map(player => {
-        const playerRank =
-          rank(player);
-
-        return (
-          '<div class="fin-row ' +
-            (
-              player.id === session.playerId
-                ? "is-me"
-                : ""
-            ) +
-          '">' +
-
-            '<span class="fin-rank place-' +
-              Math.min(playerRank, 4) +
-            '">' +
-              playerRank +
-            '</span>' +
-
-            '<div class="fin-player">' +
-              avatar(player) +
-              '<strong>' +
-                esc(player.name) +
-              '</strong>' +
-              (
-                player.id === session.playerId
-                  ? '<small class="fin-you">Toi</small>'
-                  : ""
-              ) +
-            '</div>' +
-
-            '<b>' +
-              pts(player) +
-            '</b>' +
-          '</div>'
-        );
-      }).join("");
-
-    const rankingSection =
-      rankingPlayers.length
-        ? (
-          '<section class="fin-ranking ' +
-            (
-              ranked.length >= 5
-                ? "is-many"
-                : ""
-            ) +
-          '">' +
-            rows +
-          '</section>'
-        )
-        : "";
-
-    const rawDifficulty =
-      String(
-        state.categoryDifficulty || ""
-      ).toLowerCase();
-
-    const difficulty =
-      ["hard", "difficile"].includes(
-        rawDifficulty
-      )
-        ? "Difficile"
-        : ["medium", "normal", "moyen"]
-            .includes(rawDifficulty)
-          ? "Moyen"
-          : "Facile";
-
-    const quick =
-      state.mode === "quick";
+    // Animations d'arrivée une seule fois par partie (pas à chaque mise à jour du vote).
+    const introKey = state.code + ":" + ranked.map(entry => entry.player.id + "=" + points(entry.player)).join(",");
+    const intro = finalView.introKey !== introKey;
+    finalView.introKey = introKey;
 
     setScreen(
-      '<main class="fsv1-screen final-mobile">' +
-
-        '<header class="fin-top">' +
-          '<img class="fin-brand" src="/ptitbac.logo.png" alt="P’tit Bac">' +
-          '<span></span>' +
+      '<main class="fsv1-screen final-screen fs2' + (winners.length > 1 ? " is-tie" : "") + (ranked.length > 3 ? " has-ranking" : "") + (intro ? " is-intro" : "") + '">' +
+        '<div class="fs2-backdrop" aria-hidden="true"></div>' +
+        '<div class="lw2-decor fs2-decor" aria-hidden="true"><span class="lw2-halo is-violet"></span><span class="lw2-halo is-magenta"></span><span class="lw2-tile is-a">A</span><span class="lw2-tile is-b">B</span><span class="lw2-tile is-c">C</span><span class="lw2-sparkles"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div>' +
+        '<header class="fs2-header">' +
+          '<button type="button" id="finBack" class="fs2-back" aria-label="Retour à l’accueil"><img src="/back-arrow.png" alt=""></button>' +
+          '<div class="fs2-brand"><img src="/ptitbac.logo.png" alt="P’tit Bac" width="62" height="52"><span class="lw2-mode">CLASSIQUE</span></div>' +
+          '<span class="fs2-header-side"></span>' +
         '</header>' +
-
-        '<section class="fin-heading">' +
-          '<h1>Partie <span>terminée !</span></h1>' +
-          '<p>' +
-            esc(title) +
-          '</p>' +
-        '</section>' +
-
-        '<section class="fin-podium fin-podium-' +
-          Math.min(top.length, 3) +
-          (
-            winners.length > 1
-              ? " fin-podium-shared-win"
-              : ""
-          ) +
-          '" aria-label="Podium">' +
-          podium +
-        '</section>' +
-
-        rankingSection +
-
-        '<section class="fin-stats">' +
-          [
-            [
-              "/friends.png",
-              ranked.length,
-              "Joueurs"
-            ],
-            [
-              "/lightning.png",
-              Number(state.rounds) || 1,
-              "Manche" +
-                (
-                  state.rounds > 1
-                    ? "s"
-                    : ""
-                )
-            ],
-            [
-              "/lobby-clock.png",
-              (Number(state.duration) || 0) +
-                " s",
-              "Par manche"
-            ],
-            [
-              "/difficulty.png",
-              difficulty,
-              "Niveau"
-            ]
-          ]
-            .map(
-              ([img, value, label]) =>
-                '<div>' +
-                  '<img src="' +
-                    img +
-                    '" alt="">' +
-                  '<strong>' +
-                    value +
-                  '</strong>' +
-                  '<small>' +
-                    label +
-                  '</small>' +
-                '</div>'
-            )
-            .join("") +
-        '</section>' +
-
-        '<p class="fin-mode">' +
-          (
-            state.mode === "private"
-              ? "Salon privé · Aucun gain de progression"
-              : quick
-                ? "Partie rapide · XP + trophées"
-                : "Salon public · XP + trophées"
-          ) +
-        '</p>' +
-
-        '<div class="fin-actions">' +
-          (quick
-            ? '<button id="finQuick" class="fin-primary">↻ Rejouer</button>'
-            : '<p role="status">Revanche · ' + Number(state.rematch?.readyCount || 0) +
-              ' / ' + Number(state.rematch?.count || 0) + ' joueurs partants</p>' +
-              '<button id="finRematchReady" class="fin-primary" aria-pressed="' +
-              (!!user?.rematchReady) + '">' +
-              (user?.rematchReady ? '✓ Partant · Annuler' : '↻ Je rejoue') + '</button>' +
-              (user?.isHost
-                ? '<button id="finReplay" class="fin-secondary"' +
-                  (state.rematch?.allReady ? '' : ' disabled') + '>Retour au même salon</button>'
-                : '<p>L’hôte ramènera le groupe au salon.</p>')
-          ) +
-
-          '<button id="finHome" class="fin-secondary">⌂ Retour à l’accueil</button>' +
+        '<div class="fs2-body">' +
+          '<section class="fs2-heading">' +
+            '<small>PARTIE TERMINÉE</small>' +
+            '<h1><i class="fs2-laurel is-left">' + ICON.laurel + '</i><span class="fs2-headline">' + headline + '</span><i class="fs2-laurel is-right">' + ICON.laurel + '</i></h1>' +
+          '</section>' +
+          '<section class="fs2-podium count-' + slots.length + '" aria-label="Podium">' +
+            '<span class="fs2-rays" aria-hidden="true"></span>' + podium +
+            '<span class="fs2-podium-floor" aria-hidden="true"></span>' +
+          '</section>' +
+          ranking +
+          '<section class="fs2-gains" aria-labelledby="finGainsTitle">' +
+            '<header><span class="fs2-section-icon is-gift">' + ICON.gift + '</span><h2 id="finGainsTitle">Tes gains</h2></header>' +
+            '<div id="finGains">' + gainsMarkup(state) + '</div>' +
+          '</section>' +
         '</div>' +
-
+        '<div class="fs2-actions">' +
+          rematchButtonMarkup(state) +
+          '<button type="button" id="finHome" class="fs2-home">' + ICON.home + '<span>Retour à l’accueil</span></button>' +
+        '</div>' +
       '</main>'
     );
 
-    launchFinalConfetti(
-      state,
-      ranked
-    );
+    refreshGains();
+    startRematchTicker(state);
 
-    launchFinalSound(
-      state,
-      ranked
-    );
+    launchFinalConfetti(state, ranked.map(entry => entry.player));
+    launchFinalSound(state, ranked.map(entry => entry.player));
 
-    const leave = (onLeft, onFailure) => {
+    const leave = () => {
+      clearInterval(finalView.ticker);
       stopFinalSound();
-
-      document
-        .getElementById(
-          "finConfetti"
-        )
-        ?.remove();
-
-      if (
-        finalFxRuntime.confettiTimer
-      ) {
-        clearTimeout(
-          finalFxRuntime.confettiTimer
-        );
-
-        finalFxRuntime.confettiTimer =
-          0;
-      }
-
-      socket.timeout(8000).emit(
-        "room:leave",
-        {
-          code:state.code,
-          playerId:session.playerId
-        },
-        (err, res) => {
-          if (err || !res?.ok) {
-            if (typeof onFailure === "function") onFailure();
-            return toast(
-              res?.error ||
-              "Impossible de quitter le classement pour le moment."
-            );
-          }
-
-          clearSession();
-          if (typeof onLeft === "function") return onLeft();
-
-          if (typeof initWallet === "function") {
-            initWallet(() => renderHome());
-          } else {
-            renderHome();
-          }
-        }
-      );
-    };
-
-    document
-      .getElementById("finHome")
-      .onclick = () => leave();
-
-    const rematchButton = document.getElementById("finRematchReady");
-    if (rematchButton) rematchButton.onclick = () => {
-      if (rematchButton.disabled) return;
-      rematchButton.disabled = true;
-      socket.timeout(8000).emit("game:rematchReady", {
-        code:state.code, playerId:session.playerId, ready:!user?.rematchReady
-      }, (err, res) => {
-        rematchButton.disabled = false;
-        if (err || !res?.ok) toast(res?.error || "Choix non confirmé. Réessaie.");
-      });
-    };
-
-    const replay = document.getElementById("finReplay");
-    if (replay) replay.onclick = () => {
-      if (replay.disabled) return;
-      replay.disabled = true;
-      socket.timeout(8000).emit("game:restart", {
-        code:state.code, playerId:session.playerId
-      }, (err, res) => {
-        replay.disabled = false;
-        if (err || !res?.ok) return toast(res?.error || "Retour au salon non confirmé. Réessaie.");
-        stopFinalSound();
-        document.getElementById("finConfetti")?.remove();
+      document.getElementById("finConfetti")?.remove();
+      if (finalFxRuntime.confettiTimer) {
         clearTimeout(finalFxRuntime.confettiTimer);
         finalFxRuntime.confettiTimer = 0;
+      }
+      // Quitter le salon terminé retire aussi le joueur de la revanche (serveur).
+      socket.timeout(8000).emit("room:leave", { code:state.code, playerId:session.playerId }, (err, res) => {
+        if (err || !res?.ok) {
+          return toast(res?.error || "Impossible de quitter le classement pour le moment.");
+        }
+        clearSession();
+        if (typeof initWallet === "function") initWallet(() => renderHome());
+        else renderHome();
       });
     };
 
-    const again =
-      document.getElementById(
-        "finQuick"
-      );
+    document.getElementById("finHome").onclick = leave;
+    document.getElementById("finBack").onclick = leave;
 
-    if (again) {
-      again.onclick = () => {
-        if (again.disabled) return;
-
-        again.disabled = true;
-
-        const profile = {
-          name:user?.name || "Joueur",
-          icon:user?.avatar || "🙂"
-        };
-
-        leave(() => {
-          renderHome();
-          window.startQuickPlay?.(profile);
-        }, () => { again.disabled = false; });
-      };
-    }
+    const replay = document.getElementById("finReplay");
+    replay.onclick = () => {
+      if (replay.getAttribute("aria-disabled") === "true" || finalView.joining) return;
+      if (!socket.connected) return toast("Connexion interrompue. Attends la reconnexion.");
+      finalView.joining = true;
+      finalView.rematchError = "";
+      replay.setAttribute("aria-disabled", "true");
+      socket.timeout(8000).emit("rematch:join", { code:state.code, playerId:session.playerId }, (err, res) => {
+        finalView.joining = false;
+        if (err || !res?.ok) {
+          finalView.rematchError = res?.error || "Revanche non confirmée. Réessaie.";
+          toast(finalView.rematchError);
+          if (session.state?.phase === "finished") renderFinishedV2();
+        }
+      });
+    };
   }
+
+  function avatarImg(player) {
+    if (typeof window.PtitBacAvatars?.markup === "function") {
+      return window.PtitBacAvatars.markup(player?.avatar, "fs2-avatar-img", "", player?.id || player?.name || "");
+    }
+    return '<img class="fs2-avatar-img" src="/a1.webp" alt="">';
+  }
+
+  // Refus individuel de la revanche (ex. plus de vie) : message sur le bouton.
+  try {
+    socket.on("rematch:error", payload => {
+      finalView.rematchError = String(payload?.message || "Revanche indisponible.");
+      if (session.state?.phase === "finished") renderFinishedV2();
+      toast(finalView.rematchError);
+    });
+  } catch {}
 
   window.renderFinished =
     renderFinishedV2;

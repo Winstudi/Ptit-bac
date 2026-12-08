@@ -17,10 +17,9 @@ const {
   shouldRefundEntryOnLeave,
   isFinalScoreboard,
   nextHostCandidate,
-  canAdvanceScoreboard,
-  rematchState,
-  canRestartRoom
+  canAdvanceScoreboard
 } = require("./game-loop-rules.js");
+const { createRematchManager } = require("./rematch-v1.js");
 const validationEngine = require("./validation-engine-v26.cjs");
 const validationCacheStore = require("./validation-cache-v25.cjs");
 const { lexiconDecision } = require("./answer-lexicon.cjs");
@@ -1299,6 +1298,8 @@ const DIFFICULTY_WEIGHTS = {
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
 
 const rooms = new Map();
+// Revanche de fin de partie (rematch-v1.js), créée après la recherche rapide.
+let rematchManager = null;
 const roomPersistTimers = new Map();
 const roomWrites = require("./db-wallet-write-queue.js").createKeyedWriteQueue();
 let roomPersistenceReady = false;
@@ -1362,6 +1363,10 @@ function normalizeRestoredRoom(raw, persistedAt = Date.now()) {
     validation:source.validation && typeof source.validation === "object"
       ? { ...source.validation, watchdogId:null }
       : null,
+    // Un vote de revanche ne survit pas à un redémarrage (minuterie perdue).
+    rematchVote:source.rematchVote && ["open", "launching"].includes(source.rematchVote.status)
+      ? { ...source.rematchVote, status:"failed", deadline:null, lastResult:{ joined:0, error:"Revanche interrompue par un redémarrage du serveur." } }
+      : (source.rematchVote || null),
     players:source.players.map(player => ({
       ...player,
       socketId:null,
@@ -1465,6 +1470,7 @@ function removeRoom(code) {
   if (!safeCode) return false;
 
   cancelMatchmakingBotFill(safeCode);
+  rematchManager?.clear(safeCode);
   const timer = roomPersistTimers.get(safeCode);
   if (timer) clearTimeout(timer);
   roomPersistTimers.delete(safeCode);
@@ -1765,7 +1771,6 @@ function publicPlayer(p) {
     score: p.score,
     isHost: p.isHost,
     isBot: !!p.isBot && !publicBotEngine.isMatchmakingBot(p),
-    rematchReady: !p.isBot && !!p.connected && p.rematchReady === true,
     lobbyReady: !!p.isBot || (p.connected && p.lobbyReady === true),
     submitted: p.submitted,
     avatar: p.avatar || "",
@@ -1839,7 +1844,7 @@ function publicRoom(room, viewerPlayerId = null) {
     progressionEnabled: isEconomyMode(room.mode),
     quickJoinable: isPublicRoomDiscoverable(room),
     phase: room.phase,
-    rematch: rematchState(room),
+    rematch: rematchManager ? rematchManager.snapshot(room) : null,
     players: room.players.map(publicPlayer),
     categories: room.categories,
     categoryCount: room.categoryCount || room.categories.length,
@@ -4345,12 +4350,13 @@ const quickMatch = require("./quick-match-v2.js")({
     if (state.lives < 1) throw new Error("Tu n’as plus de vie pour une partie rapide.");
     return {...profile,walletToken:result.token};
   },
-  admit(entry, peers) {
+  admit(entry, peers, options = {}) {
     let result;
     const reply = value => { result = value; };
 
     if (!peers.length) {
-      const publicRoom = findPublicLobbyForQuick(entry.profile.walletToken);
+      // Revanche : toujours un salon neuf, jamais un salon public existant.
+      const publicRoom = options.newRoom ? null : findPublicLobbyForQuick(entry.profile.walletToken);
 
       if (publicRoom) {
         const name = uniqueRoomPlayerName(publicRoom, entry.profile.name);
@@ -4417,6 +4423,31 @@ const quickMatch = require("./quick-match-v2.js")({
       throw err;
     }
   }
+});
+
+rematchManager = createRematchManager({
+  getRoom,
+  allRooms: () => rooms.values(),
+  emitRoom,
+  emitTo: (socket, event, payload) => socket.emit(event, payload),
+  socketFor: player => (player?.socketId ? io.sockets.sockets.get(player.socketId) : null),
+  profileFor: player => ({
+    name: player.name,
+    avatar: player.avatar,
+    walletToken: player.walletToken,
+    frameId: player.frameId,
+    friendCode: player.friendCode
+  }),
+  // Le joueur quitte proprement le salon terminé avant d'entrer dans le
+  // nouveau salon (même chemin que « Retour à l’accueil »).
+  leaveFinishedRoom: (socket, code, playerId) => new Promise((resolve, reject) => {
+    Promise.resolve(ptitBacHandleExplicitLeave(socket, { code, playerId }, res => {
+      if (res?.ok) resolve(res);
+      else reject(new Error(res?.error || "Impossible de quitter la partie terminée."));
+    })).catch(reject);
+  }),
+  startGroup: (list, options) => quickMatch.startGroup(list, options),
+  log: (...args) => console.warn(...args)
 });
 
 io.on("connection", socket => {
@@ -5256,54 +5287,11 @@ io.on("connection", socket => {
     prepareCategorySelection(room);
   });
 
-  socket.on("game:rematchReady", (payload = {}, cb = () => {}) => {
+  // « Rejouer » : inscription à la revanche (vote géré par rematch-v1.js).
+  socket.on("rematch:join", (payload = {}, cb = () => {}) => {
     const { room, player } = requireMember(socket, payload);
-    if (!room || !player || player.isBot || !player.connected ||
-        room.phase !== "finished" || room.mode === "quick" ||
-        typeof payload.ready !== "boolean") {
-      return cb({ ok:false, error:"Revanche indisponible." });
-    }
-    player.rematchReady = payload.ready;
-    emitRoom(room);
-    cb({ ok:true });
-  });
-
-  socket.on("game:restart", (payload, cb = () => {}) => {
-    const { room, player } = requireMember(socket, payload);
-    if (!canRestartRoom(room, player)) {
-      return cb({ ok:false, error:"Attends que les joueurs connectés choisissent de rejouer et que les résultats soient enregistrés." });
-    }
-
-    room.phase = "lobby";
-    resetPrivateReady(room);
-    room.categories = pickCategories(room.categoryDifficulty || "beginner", room.categoryCount || 6);
-    room.letters = [];
-    room.letterChooserPlayerId = null;
-    room.pendingLetter = null;
-    room.letterSpinVersion = 0;
-    room.roundIndex = -1;
-    room.roundEndsAt = null;
-    room.validation = null;
-    room.lastRoundScores = {};
-    room.lastRoundResults = null;
-    room.entryDebited = false;
-    room.paidPlayerIds = [];
-    room.pot = 0;
-    room.progressionDistributed = false;
-    room.progressionDistributionPending = false;
-    room.progressionByPlayerId = {};
-    room.progressionDistributedAt = null;
-    room.gameSessionId = null;
-    room.players.forEach(p => {
-      p.rematchReady = false;
-      p.score = 0;
-      // E3: compteur séparé utilisé par la progression XP.
-      p.validAnswerCount = 0;
-      p.submitted = false;
-      p.answers = {};
-    });
-    emitRoom(room);
-    cb({ ok:true });
+    if (!room || !player) return cb({ ok:false, error:"Partie introuvable." });
+    cb(rematchManager.join(room, player));
   });
 
   socket.on("disconnect", () => {
@@ -5313,7 +5301,6 @@ io.on("connection", socket => {
 
     player.connected = false;
     player.lobbyReady = false;
-    player.rematchReady = false;
 
     if (player.isHost) {
       ptitBacScheduleHostTransfer(room, player);
