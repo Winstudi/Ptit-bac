@@ -458,106 +458,6 @@ main.ws2.is-crowded .ws2-note { padding-block: clamp(7px, 1.2cqh, 14px); }
   main.ws2.is-crowded .ws2-avatar { width: 28px; }
 }
 
-/* ---------- Fenêtre « Quitter la partie ? » ---------- */
-
-.wsv1-exit-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 9999;
-  display: grid;
-  place-items: center;
-  padding: 20px;
-  background: rgba(12, 4, 38, .78);
-  backdrop-filter: blur(6px);
-  animation: ws2Fade .16s ease-out;
-}
-
-.wsv1-exit-modal {
-  width: min(100%, 360px);
-  padding: 26px 22px 20px;
-  border: 2px solid transparent;
-  border-radius: 26px;
-  background:
-    linear-gradient(180deg, #2c1074 0%, #1c0a52 100%) padding-box,
-    linear-gradient(160deg, #f19cff, #a855ff 45%, #e070ff) border-box;
-  box-shadow: 0 0 30px rgba(200, 90, 255, .55), 0 18px 40px rgba(5, 0, 20, .6);
-  color: #fff;
-  text-align: center;
-  font-family: "DM Sans", system-ui, sans-serif;
-  animation: ws2Pop .2s cubic-bezier(.2, .9, .3, 1.2);
-}
-
-.wsv1-exit-modal h2 {
-  margin: 0;
-  font-family: "Fredoka", "DM Sans", system-ui, sans-serif;
-  font-size: 25px;
-  font-weight: 700;
-  line-height: 1.1;
-  text-shadow: 0 0 12px rgba(230, 150, 255, .8);
-}
-
-.wsv1-exit-modal-text {
-  margin: 10px 0 0;
-  font-size: 15px;
-  font-weight: 500;
-  line-height: 1.35;
-  color: #ded2fb;
-  text-wrap: balance;
-}
-
-.wsv1-exit-modal-actions {
-  display: grid;
-  gap: 10px;
-  margin-top: 20px;
-}
-
-.wsv1-exit-modal-actions button {
-  min-height: 50px;
-  margin: 0;
-  padding: 10px 18px;
-  border: 2.5px solid transparent;
-  border-radius: 999px;
-  font-family: "Fredoka", "DM Sans", system-ui, sans-serif;
-  font-size: 18px;
-  font-weight: 600;
-  color: #fff;
-  cursor: pointer;
-}
-
-/* Rester : bouton principal */
-.wsv1-exit-modal-actions [data-action="cancel"] {
-  order: 1;
-  background:
-    linear-gradient(180deg, #c06bff 0%, #9238f0 50%, #6a1fc8 100%) padding-box,
-    linear-gradient(160deg, #ffd0fb, #e58cff 50%, #a35cff) border-box;
-  box-shadow: 0 0 18px rgba(190, 90, 255, .65), inset 0 3px 0 rgba(255, 255, 255, .3);
-  text-shadow: 0 2px 3px rgba(0, 0, 0, .3);
-}
-
-/* Quitter : bouton secondaire rose */
-.wsv1-exit-modal-actions .danger {
-  order: 2;
-  border-color: rgba(255, 110, 200, .75);
-  background: rgba(90, 20, 90, .45);
-  color: #ffd3ef;
-}
-
-/* Hôte : retour au salon, inchangé, en lien discret */
-.wsv1-exit-modal-actions [data-action="lobby"] {
-  order: 3;
-  min-height: 40px;
-  border: 0;
-  background: transparent;
-  font-family: "DM Sans", system-ui, sans-serif;
-  font-size: 14px;
-  font-weight: 700;
-  color: #cbb8f5;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.wsv1-exit-modal-actions button:disabled { opacity: .6; cursor: default; }
-
 /* ---------- Animations ---------- */
 
 @keyframes ws2Breathe {
@@ -582,13 +482,8 @@ main.ws2.is-crowded .ws2-note { padding-block: clamp(7px, 1.2cqh, 14px); }
   100% { transform: rotate(180deg); }
 }
 
-@keyframes ws2Fade { from { opacity: 0; } }
-
-@keyframes ws2Pop { from { opacity: 0; transform: scale(.92); } }
-
 @media (prefers-reduced-motion: reduce) {
-  .ws2-front, .ws2-side, .ws2-rays i, .ws2-note svg,
-  .wsv1-exit-modal-backdrop, .wsv1-exit-modal { animation: none; }
+  .ws2-front, .ws2-side, .ws2-rays i, .ws2-note svg { animation: none; }
   .ws2-status.is-writing i { animation-duration: 4s; }
   .ws2-progress { transition: none; }
 }

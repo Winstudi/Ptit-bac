@@ -39,16 +39,30 @@ test("attente : le compte à rebours de la manche est conservé (heure serveur)"
   assert.match(waiting, /clearInterval\(session\.timerHandle\)/);
 });
 
-test("fenêtre quitter : mêmes actions, nouveaux textes, nouveau style", () => {
-  assert.match(waiting, /gameExitModal\(session\.state \|\| state, me\(\), "wsv1-exit", \{/);
-  assert.match(waiting, /stay:"Rester dans la partie"/);
-  assert.match(waiting, /leave:"Quitter la partie"/);
+test("fenêtre quitter : même apparence sur tous les écrans de partie, mêmes actions", () => {
+  const exitCss = read("game-exit-modal.css");
+  const salons = read("salons.js");
+  assert.match(waiting, /gameExitModal\(session\.state \|\| state, me\(\), "wsv1-exit"\)/);
   const modal = app.slice(app.indexOf("function gameExitModal("), app.indexOf("document.body.appendChild(overlay);", app.indexOf("function gameExitModal(")));
-  for (const action of ['data-action="cancel"', 'data-action="lobby"', 'data-action="home"', '"game:leave"', '"game:returnLobby"']) {
-    assert.ok(modal.includes(action), action);
+  for (const piece of ['data-action="cancel"', 'data-action="lobby"', 'data-action="home"', '"game:leave"', '"game:returnLobby"', "ptb-exit-backdrop", "ptb-exit-modal", "ptb-exit-actions", "ptb-exit-text"]) {
+    assert.ok(modal.includes(piece), piece);
   }
-  assert.match(css, /\.wsv1-exit-modal \{[^}]*border-radius: 26px;/);
-  assert.match(css, /\.wsv1-exit-modal-actions \[data-action="cancel"\]/);
+  assert.match(app, /stay: "Rester dans la partie"/);
+  assert.match(app, /leave: "Quitter la partie"/);
+  // Écrans qui ouvrent cette fenêtre : lettre, réponses, récap, attente, résultats.
+  for (const prefix of ['"pbw1"', '"asv1-exit"', '"pri-exit"', '"wsv1-exit"']) assert.ok(partie.includes(prefix), prefix);
+  // Catégories : sa propre fenêtre, mêmes classes et mêmes textes.
+  for (const piece of ['class="ptb-exit-backdrop" id="categoryExitBackdrop"', 'class="ptb-exit-modal"', 'class="ptb-exit-actions"', 'id="categoryExitNo" data-action="cancel"', 'id="categoryExitHome" data-action="home"', "Rester dans la partie", "Quitter la partie"]) {
+    assert.ok(salons.includes(piece), piece);
+  }
+  assert.match(exitCss, /\.ptb-exit-modal \{[^}]*border-radius: 26px;/);
+  assert.match(exitCss, /\.ptb-exit-actions \[data-action="cancel"\]/);
+  assert.doesNotMatch(exitCss.replace(/\/\*[\s\S]*?\*\//g, ""), /!important/);
+  for (const file of ["partie.css", "category-pick-v3.css", "ui-runtime-v1.css", "waiting-screen-v2.css"]) {
+    assert.doesNotMatch(read(file), /pbw1-modal|asv1-exit-modal|pri-exit-modal|wsv1-exit-modal|cat-v2-exit/, file);
+  }
+  assert.match(read("index.html"), /game-exit-modal\.css/);
+  assert.ok(JSON.parse(read("public-files.json")).includes("/game-exit-modal.css"));
 });
 
 test("attente : plus d'anciennes règles wsv1 ailleurs, feuille chargée", () => {

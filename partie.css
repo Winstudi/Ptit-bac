@@ -760,46 +760,6 @@ html .letter-prototype button:active:not(:disabled){filter:brightness(1.14)}
 .pbw1-confirm span { margin-left: 8px; font-size: 1.2em; }
 .pbw1-confirm:disabled { opacity: .52; }
 
-.pbw1-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 99999;
-  padding: 20px;
-  display: grid;
-  place-items: center;
-  background: rgba(2,8,29,.8);
-  backdrop-filter: blur(10px);
-}
-.pbw1-modal {
-  width: min(100%, 350px);
-  padding: 24px 19px 19px;
-  border: 1.5px solid #854cff;
-  border-radius: 24px;
-  background: linear-gradient(155deg,#10245d,#071947 70%,#151052);
-  box-shadow: 0 20px 55px rgba(0,0,0,.44),0 0 28px rgba(128,56,255,.23);
-  color: #fff;
-  text-align: center;
-}
-.pbw1-modal h2 {
-  margin: 0 0 18px;
-  color: #fff;
-  font-size: 1.2rem;
-  font-weight: 900;
-}
-.pbw1-modal-actions { display: grid; gap: 10px; }
-.pbw1-modal-actions button {
-  height: 46px;
-  border: 1px solid #6654c2;
-  border-radius: 15px;
-  background: #111d5c;
-  color: #fff;
-  font-weight: 900;
-}
-.pbw1-modal-actions .danger {
-  border-color: #a85dff;
-  background: linear-gradient(105deg,#7135ed,#a33cff);
-}
-
 @media (max-width: 430px) {
   .pbw1-screen {
     padding-left: 22px;
@@ -1059,91 +1019,10 @@ html body:has(.recap-screen) .economy-hud{display:none!important}
    Seule la liste perd de la hauteur et reste scrollable.
    Le bouton Valider est masqué jusqu'à la fermeture du clavier. */
 
-/* Fenêtre de sortie */
-.asv1-exit-modal-backdrop {
-  position:fixed;
-  inset:0;
-  z-index:9999;
-  padding:20px;
-  background:rgba(2,8,31,.78);
-  backdrop-filter:blur(7px);
-  display:grid;
-  place-items:center;
-}
-
-.asv1-exit-modal {
-  width:min(100%,340px);
-  padding:20px;
-  border:1px solid #7d3eea;
-  border-radius:22px;
-  background:
-    linear-gradient(
-      145deg,
-      #0b2057,
-      #081746
-    );
-  box-shadow:
-    0 0 35px rgba(145,53,255,.30);
-  color:#fff;
-  font-family:"DM Sans",system-ui,sans-serif;
-  text-align:center;
-}
-
-.asv1-exit-modal h2 {
-  margin:0 0 17px;
-  font-size:1.15rem;
-  font-weight:900;
-}
-
-.asv1-exit-modal-actions {
-  display:grid;
-  gap:9px;
-}
-
-.asv1-exit-modal-actions button {
-  min-height:47px;
-  border:1px solid #7041d8;
-  border-radius:14px;
-  background:#10245d;
-  color:#fff;
-  font-size:.72rem;
-  font-weight:800;
-}
-
-.asv1-exit-modal-actions button.danger {
-  border-color:#a251ff;
-  background:
-    linear-gradient(
-      100deg,
-      #8d35ff,
-      #5e17ed
-    );
-}
-
 /* Safari iOS — verrouillage supplémentaire du document pendant la saisie */
 
 /* ==== waiting-screen-v1.css ==== */
 /* Écran « En attente des autres joueurs » : voir waiting-screen-v2.css. */
-
-/* Fenêtre « quitter » de l'écran des réponses */
-.asv1-exit-modal-backdrop{
- position:fixed;inset:0;z-index:9999;background:rgba(2,8,31,.78);backdrop-filter:blur(7px);
- display:grid;place-items:center;padding:20px
-}
-.asv1-exit-modal{
- width:min(100%,340px);padding:20px;border:1px solid #7d3eea;border-radius:22px;
- background:linear-gradient(145deg,#0b2057,#081746);box-shadow:0 0 35px rgba(145,53,255,.3);
- color:#fff;font-family:"DM Sans",system-ui,sans-serif;text-align:center
-}
-.asv1-exit-modal h2{margin:0 0 17px;font-size:1.15rem;font-weight:900}
-.asv1-exit-modal-actions{display:grid;gap:9px}
-.asv1-exit-modal-actions button{
- min-height:47px;border:1px solid #7041d8;border-radius:14px;background:#10245d;color:#fff;
- font:800 .72rem "DM Sans",system-ui,sans-serif
-}
-.asv1-exit-modal-actions button.danger{
- background:linear-gradient(100deg,#8d35ff,#5e17ed);border-color:#a251ff
-}
 
 /* ==== validation-screen-v1.css ==== */
 /* Écran « Vérification des réponses » : voir validation-screen-v2.css. */

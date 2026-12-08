@@ -735,22 +735,29 @@ window.addEventListener("beforeunload", () => {
 
 // Shared by all six in-game exit buttons. Prefix keeps each screen’s CSS.
 /*
- * Fenêtre « Quitter la partie ? » des écrans de partie. `copy` (facultatif)
- * ne change que les textes : { text, stay, leave }. Les actions restent
- * cancel / lobby (hôte) / home.
+ * Fenêtre « Quitter la partie ? » des écrans de partie (même apparence
+ * partout : game-exit-modal.css). `copy` (facultatif) ne change que les
+ * textes. Les actions restent cancel / lobby (hôte) / home.
  */
+const GAME_EXIT_COPY = Object.freeze({
+  text: "Tu es sur le point de quitter la partie en cours.",
+  stay: "Rester dans la partie",
+  leave: "Quitter la partie"
+});
+
 function gameExitModal(state, user, prefix, copy = {}) {
+  copy = { ...GAME_EXIT_COPY, ...copy };
   document.querySelector(`.${prefix}-modal-backdrop`)?.remove();
   const overlay = document.createElement("div");
-  overlay.className = `${prefix}-modal-backdrop`;
+  overlay.className = `${prefix}-modal-backdrop ptb-exit-backdrop`;
   overlay.innerHTML = `
-    <section class="${prefix}-modal" role="dialog" aria-modal="true" aria-labelledby="${prefix}-modal-title">
+    <section class="${prefix}-modal ptb-exit-modal" role="dialog" aria-modal="true" aria-labelledby="${prefix}-modal-title">
       <h2 id="${prefix}-modal-title">Quitter la partie ?</h2>
-      ${copy.text ? `<p class="${prefix}-modal-text">${escapeHtml(copy.text)}</p>` : ""}
-      <div class="${prefix}-modal-actions">
-        <button type="button" data-action="cancel">${escapeHtml(copy.stay || "Non")}</button>
+      <p class="ptb-exit-text">${escapeHtml(copy.text)}</p>
+      <div class="${prefix}-modal-actions ptb-exit-actions">
+        <button type="button" data-action="cancel">${escapeHtml(copy.stay)}</button>
         ${user?.isHost ? '<button type="button" data-action="lobby">Revenir au salon</button>' : ""}
-        <button type="button" class="danger" data-action="home">${escapeHtml(copy.leave || "Revenir à l’accueil")}</button>
+        <button type="button" class="danger" data-action="home">${escapeHtml(copy.leave)}</button>
       </div>
     </section>
   `;
@@ -797,5 +804,5 @@ function gameExitModal(state, user, prefix, copy = {}) {
     }
   });
   document.body.appendChild(overlay);
-  if (copy.stay) overlay.querySelector('[data-action="cancel"]')?.focus({ preventScroll:true });
+  overlay.querySelector('[data-action="cancel"]')?.focus({ preventScroll:true });
 }

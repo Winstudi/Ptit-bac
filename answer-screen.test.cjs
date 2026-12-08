@@ -88,13 +88,14 @@ test("aucune version parallèle : l'ancien écran et ses retouches ont disparu",
   const syncAnswers = extractFunction(headers, "syncAnswers");
   assert.doesNotMatch(syncAnswers, /createElement|appendChild|asv1-screen/);
   assert.match(syncAnswers, /patchExitModal\("\.asv1-exit-modal-backdrop"\)/);
-  // Les anciennes règles de l'écran sont retirées, la fenêtre « quitter » reste stylée.
+  // Les anciennes règles de l'écran sont retirées.
   for (const sheet of ["partie.css", "bandeaux.css"]) {
     const css = read(sheet).replace(/:not\([^()]*\)/g, "");
     const leftovers = (css.match(/\.asv1-[\w-]+/g) || []).filter(name => !name.startsWith(".asv1-exit-modal"));
     assert.deepEqual(leftovers, [], `${sheet} garde des règles de l'ancien écran`);
   }
-  assert.match(read("partie.css"), /\.asv1-exit-modal-backdrop/);
+  // La fenêtre « quitter » a l'apparence commune des écrans de partie.
+  assert.match(read("game-exit-modal.css"), /\.ptb-exit-backdrop \{/);
 });
 
 test("la feuille de l'écran est chargée, publiée et sans !important", () => {

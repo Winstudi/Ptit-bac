@@ -2272,11 +2272,7 @@ if (typeof socket !== "undefined") {
         '</main>'
       );
       update(state);
-      document.getElementById("wsv1Exit")?.addEventListener("click", () => gameExitModal(session.state || state, me(), "wsv1-exit", {
-        text:"Tu es sur le point de quitter la partie en cours.",
-        stay:"Rester dans la partie",
-        leave:"Quitter la partie"
-      }));
+      document.getElementById("wsv1Exit")?.addEventListener("click", () => gameExitModal(session.state || state, me(), "wsv1-exit"));
     }
 
     // Compte à rebours de la manche (heure serveur), comme avant.
@@ -3285,22 +3281,13 @@ try{renderScoreboard=render;}catch{}
   const BACK_ARROW = "/back-arrow.png";
   let scheduled = false;
 
-  function setText(node, text) {
-    if (node && node.textContent !== text) node.textContent = text;
-  }
-
   function useBackArrow(img) {
     if (img && img.getAttribute("src") !== BACK_ARROW) img.src = BACK_ARROW;
   }
 
-  /* Fenêtres « quitter » : Annuler / Quitter la partie, sans retour au salon. */
+  /* Fenêtres « quitter » de ces écrans : sans retour au salon. */
   function patchExitModal(selector) {
-    const modal = document.querySelector(selector);
-    if (!modal) return;
-
-    setText(modal.querySelector('[data-action="cancel"]'), "Annuler");
-    setText(modal.querySelector('[data-action="home"]'), "Quitter la partie");
-    modal.querySelector('[data-action="lobby"]')?.remove();
+    document.querySelector(selector)?.querySelector('[data-action="lobby"]')?.remove();
   }
 
   function syncCategories() {
@@ -3308,8 +3295,6 @@ try{renderScoreboard=render;}catch{}
     if (!root) return;
 
     useBackArrow(root.querySelector("#returnLobbyCategoriesBtn img"));
-    setText(root.querySelector("#categoryExitNo"), "Annuler");
-    setText(root.querySelector("#categoryExitHome"), "Quitter la partie");
     /* La flèche sert à quitter la partie, pas à retourner au salon. */
     root.querySelector("#categoryExitLobby")?.remove();
   }
@@ -3332,9 +3317,13 @@ try{renderScoreboard=render;}catch{}
     patchExitModal(".asv1-exit-modal-backdrop");
   }
 
+  function syncWaiting() {
+    patchExitModal(".wsv1-exit-modal-backdrop");
+  }
+
   function sync() {
     scheduled = false;
-    for (const step of [syncCategories, syncLetter, syncRecap, syncAnswers]) {
+    for (const step of [syncCategories, syncLetter, syncRecap, syncAnswers, syncWaiting]) {
       try {
         step();
       } catch (error) {

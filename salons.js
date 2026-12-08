@@ -2208,22 +2208,17 @@
     if (!categoryExitMenuOpen) return "";
 
     return `
-      <div class="cat-v2-exit-backdrop" id="categoryExitBackdrop">
-        <section class="cat-v2-exit-modal" role="dialog" aria-modal="true" aria-labelledby="categoryExitTitle">
-          <h2 id="categoryExitTitle">Voulez-vous quitter la partie ?</h2>
+      <div class="ptb-exit-backdrop" id="categoryExitBackdrop">
+        <section class="ptb-exit-modal" role="dialog" aria-modal="true" aria-labelledby="categoryExitTitle">
+          <h2 id="categoryExitTitle">Quitter la partie ?</h2>
+          <p class="ptb-exit-text">Tu es sur le point de quitter la partie en cours.</p>
 
-          <div class="cat-v2-exit-actions">
-            <button id="categoryExitNo" class="cat-v2-exit-no" type="button">
-              Non
-            </button>
+          <div class="ptb-exit-actions">
+            <button id="categoryExitNo" data-action="cancel" type="button">Rester dans la partie</button>
 
-            ${me()?.isHost && Number(session.state?.roundIndex ?? -1) < 0 && session.state?.mode !== "quick" ? `<button id="categoryExitLobby" class="cat-v2-exit-lobby" type="button">
-              Revenir au salon
-            </button>` : ""}
+            ${me()?.isHost && Number(session.state?.roundIndex ?? -1) < 0 && session.state?.mode !== "quick" ? `<button id="categoryExitLobby" data-action="lobby" type="button">Revenir au salon</button>` : ""}
 
-            <button id="categoryExitHome" class="cat-v2-exit-home" type="button">
-              Revenir à l’accueil
-            </button>
+            <button id="categoryExitHome" data-action="home" type="button">Quitter la partie</button>
           </div>
         </section>
       </div>`;
@@ -2376,7 +2371,7 @@
     });
 
     document.getElementById("categoryExitLobby")?.addEventListener("click", () => {
-      const buttons = document.querySelectorAll(".cat-v2-exit-actions button");
+      const buttons = document.querySelectorAll("#categoryExitBackdrop .ptb-exit-actions button");
       buttons.forEach(button => { button.disabled = true; });
 
       if (!socket.connected) {
@@ -2410,7 +2405,7 @@
     });
 
     document.getElementById("categoryExitHome")?.addEventListener("click", () => {
-      const buttons = document.querySelectorAll(".cat-v2-exit-actions button");
+      const buttons = document.querySelectorAll("#categoryExitBackdrop .ptb-exit-actions button");
       buttons.forEach(button => { button.disabled = true; });
 
       socket.emit("game:leave", {
