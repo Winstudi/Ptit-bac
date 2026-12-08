@@ -55,8 +55,7 @@ body{
 /* ---------- Base commune : mêmes proportions partout ---------- */
 .home-v150,.profile-v150,.v141-lobby-screen,.v147-lobby-screen,
 .category-pick-screen,.letter-pick-screen,.play-screen,.v141-wait-screen,
-.round-results-v132,.round-results-v133,.game-screen,.review-screen,
-.results-screen,.winner-screen{
+.round-results-v132,.round-results-v133,.game-screen,.review-screen,.winner-screen{
   background:
     radial-gradient(circle at 7% 2%,rgba(100,44,255,.30),transparent 24rem),
     radial-gradient(circle at 95% 96%,rgba(85,31,226,.30),transparent 28rem),
@@ -212,10 +211,10 @@ button{-webkit-tap-highlight-color:transparent}
 /* =========================================================
    7. RÉSULTATS DE MANCHE / CORRECTION
    ========================================================= */
-.round-results-v132,.round-results-v133,.results-screen,.review-screen{
+.round-results-v132,.round-results-v133,.review-screen{
   padding:max(18px,env(safe-area-inset-top)) var(--v2-x) calc(22px + env(safe-area-inset-bottom))!important;
 }
-.round-results-v132 h1,.round-results-v133 h1,.results-screen h1,.review-screen h1{font-size:1.25rem!important;margin-bottom:5px!important;color:#fff!important}
+.round-results-v132 h1,.round-results-v133 h1,.review-screen h1{font-size:1.25rem!important;margin-bottom:5px!important;color:#fff!important}
 .scoreboard{display:grid!important;gap:7px!important;margin:12px 0 16px!important}
 .score-row{
   min-height:50px!important;grid-template-columns:32px minmax(0,1fr) auto!important;gap:7px!important;
@@ -235,8 +234,7 @@ button{-webkit-tap-highlight-color:transparent}
 .winner-screen .btn{min-height:48px!important;border-radius:14px!important;font-size:.72rem!important}
 
 /* ---------- boutons globaux sur les écrans nuit ---------- */
-.category-pick-screen .btn-primary,.letter-pick-screen .btn-primary,.round-results-v132 .btn-primary,.round-results-v133 .btn-primary,.winner-screen .btn-primary,
-.results-screen .btn-primary,.review-screen .btn-primary{
+.category-pick-screen .btn-primary,.letter-pick-screen .btn-primary,.round-results-v132 .btn-primary,.round-results-v133 .btn-primary,.winner-screen .btn-primary,.review-screen .btn-primary{
   background:linear-gradient(105deg,#7b41f5,#6427e7)!important;color:#fff!important;border:1px solid rgba(157,99,255,.72)!important;
   box-shadow:0 10px 24px rgba(76,35,207,.28)!important
 }

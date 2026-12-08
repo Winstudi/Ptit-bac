@@ -1710,76 +1710,10 @@ button.danger {
 }
 
 /* ==== scoreboard-screen-v1.css ==== */
-html .ssv1-screen.results-screen{box-sizing:border-box!important;width:min(100%,480px)!important;height:var(--game-height,100dvh)!important;min-height:0!important;margin:0 auto!important;padding:max(10px,env(safe-area-inset-top)) 14px max(12px,env(safe-area-inset-bottom))!important;display:flex!important;flex-direction:column!important;gap:10px!important;overflow:auto!important;color:#fff;background:radial-gradient(ellipse at top left,#33216e80,transparent 65%),#09143d!important;font-family:"DM Sans",system-ui,sans-serif}
-.results-screen *{box-sizing:border-box}
-.results-screen>*{flex-shrink:0}
-.results-screen button{font:inherit;color:inherit;cursor:pointer}
-.results-screen button:disabled{opacity:.45;cursor:default}
-.res-top{display:grid;grid-template-columns:1fr 62px 1fr;align-items:center;height:52px}
-.res-exit{width:44px;height:44px;padding:6px;border:0;background:none}
-.res-exit img,.res-brand{width:100%;height:100%;object-fit:contain}
-.res-brand{width:62px;height:52px}
-.res-pill{border:1px solid #a548ff;border-radius:99px;padding:6px 12px;color:#dfb5ff;white-space:nowrap;font-size:12px;font-weight:800}
-.res-top .res-pill{justify-self:end}
-.res-heading{text-align:center}
-html .results-screen .res-heading h1{font-size:clamp(23px,6vw,29px)!important;margin:0 0 10px!important;line-height:1.18!important}
-.res-heading h1 span{color:#b64afa}
-.res-heading>.res-pill{display:inline-block}
-.res-winner{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid #a34eff;border-radius:20px;background:linear-gradient(120deg,#302370,#171c50)}
-.res-trophy{width:56px;height:56px;object-fit:contain}
-.res-winner-copy{flex:1;min-width:0}
-.res-winner-copy small{font-size:11px;color:#c3a4e2}
-.res-winner-copy>div{display:flex;align-items:center;gap:7px;margin-top:5px}
-.res-winner-copy strong{font-size:19px;overflow-wrap:anywhere}
-.res-winner>b{font-size:23px;color:#ffd361;white-space:nowrap;border-left:1px solid #665195;padding-left:10px}
-.res-avatar{width:32px;height:32px;flex:0 0 32px;display:grid;place-items:center;border:2px solid #a348ef;border-radius:10px;background:#172051;overflow:hidden;font-size:23px}
-.res-avatar img{width:100%;height:100%;object-fit:cover}
-.res-panel{display:flex;flex-direction:column;gap:8px;padding:12px 8px;border:1px solid #6550d7;border-radius:22px;background:#10225170;flex:1 0 auto}
-.res-panel-title{display:flex;align-items:center;justify-content:space-between;padding:0 5px}
-.res-panel-title h2{font-size:19px;margin:0}
-.res-panel-title>span{font-size:15px;font-weight:700;color:#baa2df}
-.res-nav{display:grid;grid-template-columns:44px 1fr 44px;gap:12px;align-items:center;touch-action:pan-y}
-.res-nav button{border:1px solid #aa4df3;border-radius:50%;width:44px;height:44px;background:#32205f;font-size:34px;line-height:1}
-.res-category{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:62px;padding:6px;border:1px solid #5366c4;border-radius:14px;text-align:center}
-.res-category>span{font-size:27px;line-height:1}
-.res-category img{width:30px;height:30px;object-fit:contain}
-.res-category strong{font-size:13px;overflow-wrap:anywhere}
-.res-swipe-hint{margin:0;text-align:center;font-size:10px;color:#b391d4}
-.res-dots{display:flex;justify-content:center;flex-wrap:wrap;gap:0}
-.res-dots button{width:22px;height:20px;background:radial-gradient(circle,#544278 4px,transparent 5px);border:0;padding:0}
-.res-dots button[aria-current]{background:radial-gradient(circle,#b147f7 4px,transparent 5px)}
-.res-rows{display:flex;flex-direction:column;gap:5px}
-.res-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 48px;align-items:center;gap:8px;padding:7px;border:1px solid #5064ae;border-radius:13px;min-height:48px}
-.res-player{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}
-.res-player strong{font-size:12px;overflow-wrap:anywhere}
-.res-player small{font-size:9px;padding:2px 4px;border:1px solid #a763f9;border-radius:6px}
-.res-answer{min-width:0}
-.res-answer strong{display:block;font-size:12px;overflow-wrap:anywhere}
-.res-answer small{display:block;font-size:10px;line-height:1.25;margin-top:4px;overflow-wrap:anywhere}
-.res-score{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:11px;white-space:nowrap}
-.res-score b{font-size:17px}
-.res-row.valid{border-color:#27d8ac;background:#0a625b30}
-.res-row.valid .res-score{color:#50e9bc}
-.res-row.invalid{border-color:#e64b94;background:#96285118}
-.res-row.invalid .res-score,.res-row.invalid .res-answer small{color:#ff75ad}
-.res-row.duplicate{border-color:#bc944c}
-.res-row.duplicate .res-score,.res-row.duplicate .res-answer small{color:#edc878}
-.res-row.empty{color:#af99d0}
-.res-report{align-self:center;min-height:36px;padding:6px 20px;border:1px solid #a84fff;border-radius:99px;background:#191943;font-size:12px!important}
-.res-legend{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin:0;color:#b79bd8;font-size:9px}
-.res-continue{width:100%;min-height:54px;border:1.5px solid #c775ff;border-radius:20px;background:linear-gradient(110deg,#a331ff,#7514ea);font-weight:800!important;font-size:18px!important;padding:12px}
-.res-wait{text-align:center;font-size:12px;color:#baa5d6;margin:4px 0}
-@media(max-height:680px){html .ssv1-screen.results-screen{gap:7px!important}.res-winner{padding:8px}.res-trophy{width:45px;height:45px}.res-panel{gap:5px;padding-top:8px;padding-bottom:8px}.res-category{min-height:50px}.res-row{min-height:44px;padding:5px}}
 
-.res-continue{position:sticky;bottom:0;z-index:2;box-shadow:0 -8px 16px #09143d}
 
 /* Hide the legacy overlay, not the game's wallet data. */
-html body:has(.results-screen) .economy-hud{display:none!important}
-.results-screen .res-winner{display:grid;grid-template-columns:74px minmax(0,1fr) 74px}
-.results-screen .res-winner-copy{text-align:center}
-.results-screen .res-winner-copy>div{justify-content:center}
-.results-screen .res-winner>b{text-align:right}
-@media(max-width:360px){.results-screen .res-winner{grid-template-columns:50px minmax(0,1fr) 50px}.results-screen .res-winner>b{font-size:18px;padding-left:5px}.results-screen .res-trophy{width:44px;height:44px}}
+
 
 /* ==== final-screen-v1.css ==== */
 /* =========================================================
@@ -2630,7 +2564,7 @@ html.gameplay-flow,html.gameplay-flow body{
 .flow-screen h1{font-size:clamp(25px,6.8vw,34px)!important;line-height:1.15!important;letter-spacing:-.6px!important}
 .flow-screen button{touch-action:manipulation}
 .flow-screen button:focus-visible,.flow-screen input:focus-visible{outline:3px solid #d6aeff!important;outline-offset:3px}
-.flow-screen :is(.cat-v2-back,.pbw1-exit,.pri-exit,.wsv1-exit,.vsv1-exit,.ssv1-exit){width:44px!important;height:44px!important;flex-shrink:0}
+.flow-screen :is(.cat-v2-back,.pbw1-exit,.pri-exit,.wsv1-exit,.vsv1-exit){width:44px!important;height:44px!important;flex-shrink:0}
 .flow-screen :is(.cat-v2-balance,.pbw1-wallet,.fsv1-wallet){
   display:flex!important;align-items:center!important;gap:8px!important;
   width:auto!important;min-width:0!important;height:44px!important;
@@ -2639,7 +2573,7 @@ html.gameplay-flow,html.gameplay-flow body{
 }
 .flow-screen :is(.cat-v2-balance,.pbw1-wallet,.fsv1-wallet) img{position:static!important;width:28px!important;height:28px!important;transform:none!important;object-fit:contain}
 .flow-screen :is(.cat-v2-balance,.pbw1-wallet,.fsv1-wallet) :is(strong,b){font-size:17px!important}
-.flow-screen :is(.cat-v2-continue,.pbw1-confirm,.ssv1-next,.fsv1-restart,.fsv1-home){
+.flow-screen :is(.cat-v2-continue,.pbw1-confirm,.fsv1-restart,.fsv1-home){
   min-height:52px!important;height:auto!important;padding:14px 18px!important;
   border-radius:18px!important;font-size:16px!important;line-height:1.3!important;
 }
@@ -2702,7 +2636,7 @@ html.gameplay-flow,html.gameplay-flow body{
 .flow-screen .vsv1-card h1{font-size:25px!important}
 .flow-screen .vsv1-card p{font-size:14px!important;line-height:1.55!important}
 .flow-screen :is(.vsv1-info,.wsv1-round,.wsv1-letter,.wsv1-categories){border-radius:16px!important}
-.flow-screen .ssv1-heading{padding-top:36px!important;flex-shrink:0}
+
 .flow-screen .flow-content{flex:1 1 0!important;min-height:0!important;overflow-y:auto!important;overflow-x:hidden;overscroll-behavior:contain;padding:8px 2px}
 .flow-screen .fsv1-heading{flex-shrink:0!important}
 .flow-screen .flow-content>.fsv1-podium{margin-top:28px!important}
@@ -2717,9 +2651,8 @@ html.gameplay-flow,html.gameplay-flow body{
 .flow-screen .pri-countdown-card>small{display:none!important}
 .ptb-quick-game :is(.lobby-v5-host-card,.host-badge),
 .lobby-v5[data-mode="quick"] :is(.lobby-v5-host-card,.host-badge){display:none!important}
-.flow-screen .ssv1-board-scroll{overscroll-behavior-x:contain;scrollbar-width:thin}
-.flow-screen .ssv1-answer{font-size:13px!important;overflow-wrap:anywhere}
-.flow-screen .ssv1-winner{padding:16px!important;border-radius:22px!important;min-height:110px!important}
+
+
 .flow-screen .fsv1-podium-card{padding:26px 8px 14px!important;border-radius:20px!important;min-width:0}
 .flow-screen .fsv1-podium-card h3{overflow-wrap:anywhere}
 .flow-screen[data-mode="private"] :is(.fsv1-podium-reward,.fsv1-row-reward,.fsv1-ranking-head>span:last-child,.fsv1-gain){display:none!important}
