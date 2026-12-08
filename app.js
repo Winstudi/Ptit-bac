@@ -55,10 +55,141 @@ function initWallet(cb = () => {}) {
   });
 }
 
+/*
+ * Heure du serveur. Chaque état reçu donne un échantillon « serverNow - heure
+ * locale » qui sous-estime le vrai décalage du temps de trajet du message.
+ * On garde donc le plus grand échantillon récent (le message le plus rapide)
+ * au lieu du dernier : un message lent ne fait plus reculer les comptes à
+ * rebours. Un écart de plus de 5 s (horloge du téléphone changée) repart à zéro.
+ */
+const serverClockSamples = [];
+const SERVER_CLOCK_WINDOW_MS = 60_000;
+
 function syncServerClock(state) {
   const serverNow = Number(state?.serverNow);
   if (!Number.isFinite(serverNow) || serverNow <= 0) return;
-  session.serverTimeOffsetMs = serverNow - Date.now();
+  const localNow = Date.now();
+  const sample = serverNow - localNow;
+  const current = Number(session.serverTimeOffsetMs);
+  if (serverClockSamples.length && Number.isFinite(current) && Math.abs(sample - current) > 5000) {
+    serverClockSamples.length = 0;
+  }
+  serverClockSamples.push({ at: localNow, sample });
+  while (serverClockSamples.length && localNow - serverClockSamples[0].at > SERVER_CLOCK_WINDOW_MS) {
+    serverClockSamples.shift();
+  }
+  session.serverTimeOffsetMs = Math.max(...serverClockSamples.map(entry => entry.sample));
+}
+
+/*
+ * Sons du jeu (roue de la lettre, compte à rebours 3-2-1, victoire).
+ * Un seul élément audio préchargé par fichier. Au premier geste, chaque son
+ * est déverrouillé EN SILENCE (muted, respecté par iOS, contrairement au
+ * volume) pour pouvoir ensuite démarrer pile avec son animation, même chez
+ * les joueurs qui n'ont pas touché l'écran à ce moment-là.
+ */
+const gameSounds = new Map();
+
+function gameSound(src, volume = 0.8) {
+  if (typeof Audio !== "function" || !src) return null;
+  let entry = gameSounds.get(src);
+  if (!entry) {
+    const audio = new Audio(src);
+    audio.preload = "auto";
+    audio.setAttribute("playsinline", "");
+    entry = { audio, volume, unlocked:false, playing:0 };
+    gameSounds.set(src, entry);
+  }
+  entry.volume = volume;
+  return entry.audio;
+}
+
+function unlockGameSounds() {
+  for (const entry of gameSounds.values()) {
+    if (entry.unlocked || entry.unlocking) continue;
+    const { audio } = entry;
+    const token = entry.playing;
+    entry.unlocking = true;
+    try {
+      audio.muted = true;
+      const done = () => {
+        entry.unlocking = false;
+        entry.unlocked = true;
+        // Un vrai son a pu démarrer entre-temps : on ne le coupe pas.
+        if (entry.playing !== token) return;
+        try { audio.pause(); audio.currentTime = 0; } catch {}
+        audio.muted = false;
+      };
+      const promise = audio.play();
+      if (promise?.then) promise.then(done, () => { entry.unlocking = false; audio.muted = false; });
+      else done();
+    } catch {
+      entry.unlocking = false;
+      audio.muted = false;
+    }
+  }
+}
+
+["touchend", "click", "keydown"].forEach(eventName => {
+  window.addEventListener(eventName, unlockGameSounds, { capture:true, passive:true });
+});
+
+/** Joue un son depuis `offsetMs` (pour rester calé sur une animation déjà commencée). */
+function playGameSound(src, { volume, offsetMs = 0 } = {}) {
+  const audio = gameSound(src, volume);
+  if (!audio) return;
+  const entry = gameSounds.get(src);
+  entry.playing += 1;
+  try {
+    audio.pause();
+    audio.muted = false;
+    audio.volume = Number.isFinite(volume) ? volume : entry.volume;
+    const offset = Math.max(0, offsetMs) / 1000;
+    audio.currentTime = Number.isFinite(audio.duration) ? Math.min(offset, Math.max(0, audio.duration - 0.05)) : offset;
+    const promise = audio.play();
+    if (promise?.catch) promise.catch(() => {});
+  } catch {}
+}
+
+/*
+ * Action d'une étape de préparation (catégories, roue, lettre), avec réponse
+ * du serveur. Si le socket n'est pas encore rattaché à la partie (reconnexion
+ * en cours), on se reconnecte puis on renvoie l'action une fois.
+ */
+function emitGameStep(event, payload, { onDone, onFail } = {}) {
+  let retried = false;
+  const fail = message => { if (typeof onFail === "function") onFail(message); };
+  const send = () => {
+    socket.timeout(8000).emit(event, payload, (err, res) => {
+      if (!err && res?.ok) {
+        if (typeof onDone === "function") onDone(res);
+        return;
+      }
+      if (!err && res?.code === "not_member" && !retried && session.code && session.playerId && session.walletToken) {
+        retried = true;
+        socket.timeout(8000).emit("room:reconnect", {
+          code: session.code,
+          playerId: session.playerId,
+          walletToken: session.walletToken
+        }, (reconnectErr, reconnected) => {
+          if (reconnectErr || !reconnected?.ok) return fail(reconnected?.error || "Connexion à la partie perdue. Réessaie.");
+          syncServerClock(reconnected.state);
+          session.state = reconnected.state;
+          send();
+        });
+        return;
+      }
+      fail(err ? "Pas de réponse du serveur. Réessaie." : (res?.error || "Action non confirmée. Réessaie."));
+    });
+  };
+  send();
+}
+
+function stopGameSound(src) {
+  const entry = gameSounds.get(src);
+  if (!entry) return;
+  entry.playing += 1;
+  try { entry.audio.pause(); entry.audio.currentTime = 0; } catch {}
 }
 
 function serverNowMs() {
@@ -354,10 +485,10 @@ function setScreen(html) {
   const old = app.querySelector("main");
   const previousScreen = old?.className.replace(" flow-enter", "");
   const previousScroll = window.scrollY;
-  const scrollers = [...app.querySelectorAll(".flow-content,.asv1-list,.cat-v2-grid,.catv3-grid,.wsv1-players,.pri-categories-panel")].map(el => [el.className, el.scrollTop]);
+  const scrollers = [...app.querySelectorAll(".flow-content,.asv1-list,.catv3-grid,.wsv1-players,.pri-categories-panel")].map(el => [el.className, el.scrollTop]);
   app.innerHTML = html;
   const screen = app.querySelector("main");
-  const gameplay = !!screen?.matches(".cat-v2,.catv3,.pbw1-screen,.pri-screen,.asv1-screen,.wsv1-screen,.vsv1-screen,.ssv1-screen,.fsv1-screen");
+  const gameplay = !!screen?.matches(".catv3,.pbw1-screen,.pri-screen,.asv1-screen,.wsv1-screen,.vsv1-screen,.ssv1-screen,.fsv1-screen");
   document.documentElement.classList.toggle("gameplay-flow", gameplay);
   updateGameViewport();
   if (gameplay) {
@@ -374,7 +505,7 @@ function setScreen(html) {
   window.scrollTo({ top: previousScreen === screen?.className.replace(" flow-enter", "") ? previousScroll : 0, behavior: "instant" });
   if (previousScreen === screen?.className.replace(" flow-enter", "")) {
     for (const [className, scrollTop] of scrollers) {
-      const node = [...screen.querySelectorAll(".flow-content,.asv1-list,.cat-v2-grid,.catv3-grid,.wsv1-players,.pri-categories-panel")].find(el => el.className === className);
+      const node = [...screen.querySelectorAll(".flow-content,.asv1-list,.catv3-grid,.wsv1-players,.pri-categories-panel")].find(el => el.className === className);
       if (node) node.scrollTop = scrollTop;
     }
   }

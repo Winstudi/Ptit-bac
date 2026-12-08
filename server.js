@@ -5033,13 +5033,6 @@ io.on("connection", socket => {
     reply({ ok:true, botId:bot.id });
   });
 
-  socket.on("game:start", payload => {
-    startGame(socket, payload).catch(err => {
-      console.error("Lancement:", err.message);
-      socket.emit("toast", "Le lancement a échoué. Réessaie.");
-    });
-  });
-
   socket.on("game:rerollCategories", async payload => {
     const { room, player } = requireMember(socket, payload);
     if (!room || !player || room.phase !== "category_selection" || player.id !== room.categoryChooserPlayerId) return;
@@ -5125,20 +5118,36 @@ io.on("connection", socket => {
     }
   });
 
-  socket.on("game:confirmCategories", payload => {
+  /*
+   * Étapes de préparation (catégories, roue, lettre) : chaque action reçoit
+   * une réponse. « not_member » signale un socket pas encore rattaché après
+   * une reconnexion : le client se reconnecte à la partie et renvoie l'action
+   * au lieu d'attendre 8 s sans retour. Une action déjà appliquée (double
+   * clic, renvoi) répond ok sans rien refaire.
+   */
+  const stepReply = cb => (typeof cb === "function" ? cb : () => {});
+  const NOT_MEMBER = { ok:false, code:"not_member", error:"Reconnexion à la partie…" };
+
+  socket.on("game:confirmCategories", (payload, cb) => {
+    const reply = stepReply(cb);
     const { room, player } = requireMember(socket, payload);
-    if (!room || !player || room.phase !== "category_selection" || player.id !== room.categoryChooserPlayerId) return;
-    if (room.categoryRerollPending) return;
+    if (!room || !player) return reply(NOT_MEMBER);
+    if (room.phase !== "category_selection") return reply({ ok:true, already:true });
+    if (player.id !== room.categoryChooserPlayerId) return reply({ ok:false, error:"Un autre joueur choisit les catégories." });
+    if (room.categoryRerollPending) return reply({ ok:false, code:"busy", error:"Relance du tirage en cours…" });
     prepareLetterSelection(room);
+    reply({ ok:true });
   });
 
-  socket.on("game:spinLetter", payload => {
+  socket.on("game:spinLetter", (payload, cb) => {
+    const reply = stepReply(cb);
     const { room, player } = requireMember(socket, payload);
-    if (!room || !player || room.phase !== "letter_selection") return;
-    if (player.id !== room.letterChooserPlayerId) return;
-    if (room.pendingLetter) return;
+    if (!room || !player) return reply(NOT_MEMBER);
+    if (room.phase !== "letter_selection" || room.pendingLetter) return reply({ ok:true, already:true });
+    if (player.id !== room.letterChooserPlayerId) return reply({ ok:false, error:"Un autre joueur lance la roue." });
     spinLetter(room);
     emitRoom(room);
+    reply({ ok:true });
   });
 
   socket.on("game:rerollLetter", async payload => {
@@ -5228,17 +5237,20 @@ io.on("connection", socket => {
     }
   });
 
-  socket.on("game:confirmLetter", payload => {
+  socket.on("game:confirmLetter", (payload, cb) => {
+    const reply = stepReply(cb);
     const { room, player } = requireMember(socket, payload);
-    if (!room || !player || room.phase !== "letter_selection") return;
-    if (player.id !== room.letterChooserPlayerId || !room.pendingLetter) return;
-    if (room.letterRerollPending) return;
+    if (!room || !player) return reply(NOT_MEMBER);
+    if (room.phase !== "letter_selection") return reply({ ok:true, already:true });
+    if (player.id !== room.letterChooserPlayerId || !room.pendingLetter) return reply({ ok:false, error:"Lettre déjà validée ou pas encore tirée." });
+    if (room.letterRerollPending) return reply({ ok:false, code:"busy", error:"Relance de la roue en cours…" });
 
     const nextRoundIndex = room.roundIndex + 1;
     room.letters[nextRoundIndex] = room.pendingLetter;
     room.pendingLetter = null;
     room.letterChooserPlayerId = null;
     startRound(room);
+    reply({ ok:true });
   });
 
   socket.on("answer:update", ({ code, playerId, category, value }) => {

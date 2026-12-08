@@ -53,9 +53,7 @@ body{
 }
 
 /* ---------- Base commune : mêmes proportions partout ---------- */
-.home-v150,.profile-v150,.v141-lobby-screen,.v147-lobby-screen,
-.category-pick-screen,.letter-pick-screen,.play-screen,.v141-wait-screen,
-.round-results-v132,.round-results-v133,.game-screen,.review-screen,.winner-screen{
+.home-v150,.profile-v150,.v141-lobby-screen,.v147-lobby-screen,.play-screen,.v141-wait-screen,.game-screen,.review-screen,.winner-screen{
   background:
     radial-gradient(circle at 7% 2%,rgba(100,44,255,.30),transparent 24rem),
     radial-gradient(circle at 95% 96%,rgba(85,31,226,.30),transparent 28rem),
@@ -127,52 +125,10 @@ button{-webkit-tap-highlight-color:transparent}
 /* =========================================================
    3. CHOIX DES CATÉGORIES
    ========================================================= */
-.category-pick-screen{
-  padding:max(18px,env(safe-area-inset-top)) var(--v2-x) calc(22px + env(safe-area-inset-bottom))!important;
-}
-.category-pick-screen .category-pick-blob{opacity:.55!important;filter:blur(18px)!important}
-.category-pick-header{min-height:42px!important;margin-bottom:10px!important;align-items:center!important}
-.pregame-return-btn{
-  min-height:38px!important;padding:0 12px!important;border-radius:12px!important;
-  background:rgba(15,35,89,.82)!important;border:1px solid var(--v2-border)!important;color:#dcd3ff!important;font-size:.69rem!important;font-weight:800!important
-}
-.category-pick-screen .ref-eyebrow{font-size:.62rem!important;color:#a99fce!important;margin-bottom:4px!important}
-.category-pick-screen h1{font-size:1.3rem!important;line-height:1.05!important;letter-spacing:-.035em!important;margin-bottom:4px!important;color:#fff!important}
-.category-pick-screen p{color:var(--v2-muted)!important;font-size:.66rem!important}
-.category-pick-grid{
-  display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px!important;
-  margin:12px 0!important
-}
-.category-pick-card{
-  min-height:78px!important;padding:9px 6px!important;border-radius:14px!important;
-  border:1px solid var(--v2-border)!important;background:var(--v2-panel)!important;box-shadow:var(--v2-shadow)!important;
-  color:#fff!important;text-align:center!important
-}
-.category-pick-card:nth-child(3n+1){background:linear-gradient(145deg,rgba(105,52,239,.92),rgba(66,35,165,.94))!important;border-color:rgba(146,90,255,.72)!important}
-.category-pick-icon{font-size:1.15rem!important;margin-bottom:5px!important}.category-pick-card strong{font-size:.61rem!important;line-height:1.15!important}
-.category-pick-screen .btn,.category-pick-screen button[id*="confirm"],.category-pick-screen button[id*="validate"]{min-height:48px!important;border-radius:14px!important;font-size:.73rem!important}
 
 /* =========================================================
    4. CHOIX DE LA LETTRE
    ========================================================= */
-.letter-pick-screen{
-  padding:max(18px,env(safe-area-inset-top)) var(--v2-x) calc(22px + env(safe-area-inset-bottom))!important;
-  text-align:center!important
-}
-.letter-pick-screen .letter-pick-blob{opacity:.55!important;filter:blur(18px)!important}
-.letter-pick-screen h1{font-size:1.3rem!important;line-height:1.05!important;margin:8px 0 5px!important;color:#fff!important}
-.letter-pick-screen p{font-size:.66rem!important;color:var(--v2-muted)!important}
-.letter-pick-screen [class*="wheel"],.letter-pick-screen [class*="letter-card"],.letter-pick-screen [class*="result"]{
-  max-width:270px!important;margin-left:auto!important;margin-right:auto!important
-}
-.letter-pick-screen [class*="letter"][class*="big"],
-.letter-pick-screen [class*="chosen"],
-.letter-pick-screen .letter{
-  color:#fff!important;text-shadow:0 0 24px rgba(151,91,255,.62)!important
-}
-.letter-pick-screen .btn,.letter-pick-screen button[id*="confirm"],.letter-pick-screen button[id*="spin"],.letter-pick-screen button[id*="reroll"]{
-  min-height:48px!important;border-radius:14px!important;font-size:.73rem!important
-}
 
 /* =========================================================
    5. SAISIE DES RÉPONSES
@@ -181,17 +137,17 @@ button{-webkit-tap-highlight-color:transparent}
   padding:max(16px,env(safe-area-inset-top)) var(--v2-x) calc(78px + env(safe-area-inset-bottom))!important;
 }
 .play-screen [class*="top"],.game-screen [class*="top"]{margin-bottom:8px!important}
-.play-answer-list,.answer-list{display:grid!important;gap:7px!important}
-.play-answer-card,.answer-card{
+.play-answer-list{display:grid!important;gap:7px!important}
+.play-answer-card{
   min-height:50px!important;border-radius:12px!important;padding:6px 8px!important;
   border:1px solid var(--v2-border)!important;background:rgba(11,31,78,.84)!important;box-shadow:0 8px 18px rgba(2,7,38,.16)!important
 }
-.play-answer-card label,.answer-card label{font-size:.61rem!important;color:#f2efff!important;margin-bottom:3px!important}
-.play-answer-card input,.answer-card input,.play-answer-list input,.answer-list input{
+.play-answer-card label{font-size:.61rem!important;color:#f2efff!important;margin-bottom:3px!important}
+.play-answer-card input,.play-answer-list input{
   min-height:31px!important;border-radius:8px!important;border:1px solid rgba(128,108,231,.32)!important;
   background:rgba(4,18,55,.65)!important;color:#fff!important;padding:0 8px!important;font-size:.68rem!important;outline:none!important
 }
-.play-answer-card input:focus,.answer-card input:focus{border-color:#8a55ff!important;box-shadow:0 0 0 2px rgba(132,72,255,.14)!important}
+.play-answer-card input:focus{border-color:#8a55ff!important;box-shadow:0 0 0 2px rgba(132,72,255,.14)!important}
 .play-sticky-action,.sticky-action{position:sticky!important;bottom:var(--v2-safe-bottom)!important;margin-top:12px!important;padding-top:4px!important;z-index:30!important}
 .play-submit,.play-sticky-action .btn,.sticky-action .btn{width:100%!important;min-height:48px!important;border-radius:14px!important;font-size:.72rem!important;background:linear-gradient(105deg,#7b41f5,#6427e7)!important;box-shadow:0 10px 24px rgba(76,35,207,.28)!important}
 
@@ -211,10 +167,10 @@ button{-webkit-tap-highlight-color:transparent}
 /* =========================================================
    7. RÉSULTATS DE MANCHE / CORRECTION
    ========================================================= */
-.round-results-v132,.round-results-v133,.review-screen{
+.review-screen{
   padding:max(18px,env(safe-area-inset-top)) var(--v2-x) calc(22px + env(safe-area-inset-bottom))!important;
 }
-.round-results-v132 h1,.round-results-v133 h1,.review-screen h1{font-size:1.25rem!important;margin-bottom:5px!important;color:#fff!important}
+.review-screen h1{font-size:1.25rem!important;margin-bottom:5px!important;color:#fff!important}
 .scoreboard{display:grid!important;gap:7px!important;margin:12px 0 16px!important}
 .score-row{
   min-height:50px!important;grid-template-columns:32px minmax(0,1fr) auto!important;gap:7px!important;
@@ -234,7 +190,7 @@ button{-webkit-tap-highlight-color:transparent}
 .winner-screen .btn{min-height:48px!important;border-radius:14px!important;font-size:.72rem!important}
 
 /* ---------- boutons globaux sur les écrans nuit ---------- */
-.category-pick-screen .btn-primary,.letter-pick-screen .btn-primary,.round-results-v132 .btn-primary,.round-results-v133 .btn-primary,.winner-screen .btn-primary,.review-screen .btn-primary{
+.winner-screen .btn-primary,.review-screen .btn-primary{
   background:linear-gradient(105deg,#7b41f5,#6427e7)!important;color:#fff!important;border:1px solid rgba(157,99,255,.72)!important;
   box-shadow:0 10px 24px rgba(76,35,207,.28)!important
 }
@@ -247,8 +203,7 @@ button{-webkit-tap-highlight-color:transparent}
   :root{--v2-x:10px;--v2-gap:7px}
   .home-v150 .home-v129-hero{min-height:300px!important}
   .home-v150-logo{width:min(204px,57vw)!important;height:154px!important}
-  .category-pick-grid{gap:7px!important}.category-pick-card{min-height:72px!important}
-  .play-answer-card,.answer-card{min-height:47px!important}
+  .play-answer-card{min-height:47px!important}
 }
 
 /* Très petits écrans / clavier ouvert : pas de gros décalage vertical */

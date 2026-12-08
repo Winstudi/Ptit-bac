@@ -123,10 +123,11 @@ test("les relances Quick ne dépendent plus de avatar-pages-fix-v1.js", () => {
   assert.ok(!publicFiles.includes("/avatar-pages-fix-v1.js"));
   assert.ok(!jsFiles.includes("avatar-pages-fix-v1.js"));
 
-  assert.match(quick, /QUICK_REROLL_FALLBACK_COST = 20/);
-  assert.match(quick, /game:rerollLetter/);
-  assert.match(quick, /game:rerollCategories/);
-  assert.match(quick, /game:confirmCategories/);
+  // Relances et validation de la partie rapide : rendues par les écrans
+  // communs (plus de patch après rendu dans quick-lobby-v1.js).
+  assert.doesNotMatch(quick, /game:rerollLetter|game:rerollCategories|game:confirmCategories|ptb-quick-reroll-restored/);
+  assert.match(read("partie.js"), /class="pbw1-reroll"/);
+  assert.doesNotMatch(read("partie.js"), /state\.mode !== "quick"\s*\?\s*`\s*<button\s*class="pbw1-reroll"/);
 });
 
 
@@ -135,7 +136,6 @@ test("le salon Quick utilise les événements partagés au lieu d'un MutationObs
 
   assert.doesNotMatch(source, /new MutationObserver\s*\(/);
   assert.match(source, /ptitbac:screen-rendered/);
-  assert.match(source, /ptitbac:dom-updated/);
   assert.match(source, /socket\?\.on\?\.\("room:state", scheduleEnhance\)/);
 });
 
@@ -195,7 +195,8 @@ test("le salon Quick référence une icône de difficulté réellement publiée"
   const publicFiles = JSON.parse(read("public-files.json"));
 
   assert.doesNotMatch(source, /\/difficulty-normal\.png/);
-  assert.match(source, /\/difficulty\.png/);
+  // L'icône sert au salon commun (lobby V3 / lobby V4).
+  assert.match(read("salons.js") + read("private-lobby-v4.js"), /difficulty\.png/);
   assert.ok(
     publicFiles.includes("/difficulty.png"),
     "difficulty.png doit rester publié dans public-files.json"
@@ -343,7 +344,7 @@ test("le mode Quick n'est plus injecté par wallet-client", () => {
   assert.doesNotMatch(wallet, /socket\.on\("quick:error"/);
 
   assert.match(quick, /function syncQuickModeClass\(\)/);
-  assert.match(quick, /classList\.toggle\("ptb-quick-game", quick\)/);
+  assert.match(quick, /classList\.toggle\("ptb-quick-game", stateNow\(\)\?\.mode === "quick"\)/);
 
   assert.doesNotMatch(css, /#rerollCategoriesBtn/);
   assert.doesNotMatch(css, /#rerollLetterBtn/);
@@ -443,9 +444,7 @@ test("le patch CSS avatar-pages a été absorbé par ses propriétaires", () => 
     assert.match(cosmetics, new RegExp(selector));
   }
 
-  assert.match(quick, /\.quick-lobby-v1 \.lobby-v5-avatar\.ptb-has-equipped-frame/);
-  assert.match(quick, /\.ptb-quick-reroll-restored/);
-  assert.match(quick, /min-width:clamp\(82px,22vw,92px\)/);
+  assert.doesNotMatch(quick, /\.ptb-quick-reroll-restored|\.quick-lobby-v1 /);
 });
 
 test("aucun CSS de correctif tardif nommé fix ou patch n'est chargé en production", () => {
@@ -651,7 +650,7 @@ test("choix des catégories V3 : même logique (événements serveur), nouveau r
   assert.match(salons, /\$\{categoryRerollCost\}/);
   // Points d'accroche conservés.
   assert.match(salons, /cat-existing-chooser-avatar/);
-  assert.match(fs.readFileSync(path.join(root, "app.js"), "utf8"), /\.cat-v2,\.catv3,/);
+  assert.match(fs.readFileSync(path.join(root, "app.js"), "utf8"), /matches\("\.catv3,/);
 });
 
 test("tirage de la lettre V2 : habillage seul, roue et relance payante conservées", () => {

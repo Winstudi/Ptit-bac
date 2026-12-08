@@ -23,7 +23,7 @@ test("le bouton est celui du salon privé Bombe, pour l'hôte, désactivé si co
 
 function addBotHandler() {
   const begin = server.indexOf('  socket.on("room:addBot"');
-  const end = server.indexOf('  socket.on("game:start"', begin);
+  const end = server.indexOf('  socket.on("game:rerollCategories"', begin);
   const handlers = {};
   const emitted = [];
   const ctx = {

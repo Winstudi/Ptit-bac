@@ -70,30 +70,24 @@ test("les transitions critiques confirment leur réussite par l’état serveur"
   assert.match(scoreboard, /Le passage à la suite n’a pas été confirmé\. Réessaie\./);
 });
 
-test("la préparation catégories puis lettre utilise un watchdog d’état serveur", () => {
+test("la préparation catégories puis lettre attend la réponse du serveur", () => {
   const categories = source("category-selection-v2.js");
   const wheel = source("letter-wheel-v1.js");
   const quick = source("quick-lobby-v1.js");
 
   assert.match(categories, /state\.categoryRerollCost \|\| 20/);
   assert.match(categories, /socket\.emit\(\s*"game:rerollCategories"/);
-  assert.match(categories, /socket\.emit\(\s*"game:confirmCategories"/);
   assert.match(categories, /socket\.emit\(\s*"game:returnLobby"/);
-  assert.doesNotMatch(categories, /socket\.timeout\([^)]*\)\.emit\(\s*"game:(?:rerollCategories|confirmCategories|returnLobby)"/);
-  assert.match(categories, /Le passage à la lettre n’a pas été confirmé\. Réessaie\./);
+  // Valider : réponse du serveur (emitGameStep), reconnexion puis renvoi si besoin.
+  assert.match(categories, /emitGameStep\("game:confirmCategories"/);
 
   assert.match(wheel, /state\.letterRerollCost \|\| 20/);
-  assert.match(wheel, /socket\.emit\(\s*"game:spinLetter"/);
   assert.match(wheel, /socket\.emit\(\s*"game:rerollLetter"/);
-  assert.match(wheel, /socket\.emit\(\s*"game:confirmLetter"/);
-  assert.doesNotMatch(wheel, /socket\.timeout\([^)]*\)\.emit\(\s*"game:(?:spinLetter|rerollLetter|confirmLetter)"/);
-  assert.match(wheel, /Le lancement de la manche n’a pas été confirmé\. Réessaie\./);
+  assert.match(wheel, /emitGameStep\("game:spinLetter"/);
+  assert.match(wheel, /emitGameStep\("game:confirmLetter"/);
 
-  assert.match(quick, /socket\.emit\(\s*"game:rerollLetter"/);
-  assert.match(quick, /socket\.emit\(\s*"game:rerollCategories"/);
-  assert.match(quick, /socket\.emit\(\s*"game:confirmCategories"/);
-  assert.doesNotMatch(quick, /socket\.timeout\([^)]*\)\.emit\(\s*"game:(?:rerollLetter|rerollCategories|confirmCategories)"/);
-  assert.match(quick, /La relance de la lettre n’a pas été confirmée\. Réessaie\./);
+  // La partie rapide utilise les mêmes écrans (plus de patch après rendu).
+  assert.doesNotMatch(quick, /game:rerollLetter|game:rerollCategories|game:confirmCategories/);
 });
 
 const {
@@ -373,7 +367,7 @@ test("le serveur branche les relances payantes sur le portefeuille atomique", ()
   assert.match(server, /async function changeWalletCoinsDurably\(/);
 
   const categories = server.match(
-    /socket\.on\("game:rerollCategories", async payload => \{([\s\S]*?)\n  \}\);\n\n  socket\.on\("game:confirmCategories"/
+    /socket\.on\("game:rerollCategories", async payload => \{([\s\S]*?)\n  \}\);\n/
   )?.[1] || "";
   assert.match(categories, /payload\?\.requestId/);
   assert.match(categories, /changeWalletCoinsDurably\(\{/);
@@ -399,12 +393,12 @@ test("la validation d'un tirage attend la fin du débit atomique", () => {
   const server = source("server.js");
 
   const confirmCategories = server.match(
-    /socket\.on\("game:confirmCategories", payload => \{([\s\S]*?)\n  \}\);/
+    /socket\.on\("game:confirmCategories", \(payload, cb\) => \{([\s\S]*?)\n  \}\);/
   )?.[1] || "";
   assert.match(confirmCategories, /room\.categoryRerollPending/);
 
   const confirmLetter = server.match(
-    /socket\.on\("game:confirmLetter", payload => \{([\s\S]*?)\n  \}\);/
+    /socket\.on\("game:confirmLetter", \(payload, cb\) => \{([\s\S]*?)\n  \}\);/
   )?.[1] || "";
   assert.match(confirmLetter, /room\.letterRerollPending/);
 });
