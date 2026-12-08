@@ -560,7 +560,7 @@ function setScreen(html) {
   const old = app.querySelector("main");
   const previousScreen = old?.className.replace(" flow-enter", "");
   const previousScroll = window.scrollY;
-  const scrollers = [...app.querySelectorAll(".flow-content,.asv1-list,.catv3-grid,.wsv1-players,.pri-categories-panel")].map(el => [el.className, el.scrollTop]);
+  const scrollers = [...app.querySelectorAll(".flow-content,.asv1-list,.catv3-grid,.ws2-list,.pri-categories-panel")].map(el => [el.className, el.scrollTop]);
   app.innerHTML = html;
   const screen = app.querySelector("main");
   const gameplay = !!screen?.matches(".catv3,.pbw1-screen,.pri-screen,.asv1-screen,.wsv1-screen,.vsv1-screen,.ssv1-screen,.fsv1-screen");
@@ -580,7 +580,7 @@ function setScreen(html) {
   window.scrollTo({ top: previousScreen === screen?.className.replace(" flow-enter", "") ? previousScroll : 0, behavior: "instant" });
   if (previousScreen === screen?.className.replace(" flow-enter", "")) {
     for (const [className, scrollTop] of scrollers) {
-      const node = [...screen.querySelectorAll(".flow-content,.asv1-list,.catv3-grid,.wsv1-players,.pri-categories-panel")].find(el => el.className === className);
+      const node = [...screen.querySelectorAll(".flow-content,.asv1-list,.catv3-grid,.ws2-list,.pri-categories-panel")].find(el => el.className === className);
       if (node) node.scrollTop = scrollTop;
     }
   }
@@ -734,17 +734,23 @@ window.addEventListener("beforeunload", () => {
 });
 
 // Shared by all six in-game exit buttons. Prefix keeps each screen’s CSS.
-function gameExitModal(state, user, prefix) {
+/*
+ * Fenêtre « Quitter la partie ? » des écrans de partie. `copy` (facultatif)
+ * ne change que les textes : { text, stay, leave }. Les actions restent
+ * cancel / lobby (hôte) / home.
+ */
+function gameExitModal(state, user, prefix, copy = {}) {
   document.querySelector(`.${prefix}-modal-backdrop`)?.remove();
   const overlay = document.createElement("div");
   overlay.className = `${prefix}-modal-backdrop`;
   overlay.innerHTML = `
-    <section class="${prefix}-modal" role="dialog" aria-modal="true">
-      <h2>Quitter la partie ?</h2>
+    <section class="${prefix}-modal" role="dialog" aria-modal="true" aria-labelledby="${prefix}-modal-title">
+      <h2 id="${prefix}-modal-title">Quitter la partie ?</h2>
+      ${copy.text ? `<p class="${prefix}-modal-text">${escapeHtml(copy.text)}</p>` : ""}
       <div class="${prefix}-modal-actions">
-        <button type="button" data-action="cancel">Non</button>
+        <button type="button" data-action="cancel">${escapeHtml(copy.stay || "Non")}</button>
         ${user?.isHost ? '<button type="button" data-action="lobby">Revenir au salon</button>' : ""}
-        <button type="button" class="danger" data-action="home">Revenir à l’accueil</button>
+        <button type="button" class="danger" data-action="home">${escapeHtml(copy.leave || "Revenir à l’accueil")}</button>
       </div>
     </section>
   `;
@@ -791,4 +797,5 @@ function gameExitModal(state, user, prefix) {
     }
   });
   document.body.appendChild(overlay);
+  if (copy.stay) overlay.querySelector('[data-action="cancel"]')?.focus({ preventScroll:true });
 }

@@ -1,0 +1,594 @@
+/* =========================================================
+   P'tit Bac — En attente des autres joueurs (mode Classique)
+   Rendu : partie.js, section waiting-screen-v1.js.
+   Classe gardée pour app.js : .wsv1-screen (écran de partie).
+   Pas de défilement de l'écran : tailles calculées sur la hauteur
+   disponible (conteneur « ws2screen ») ; seule la liste défile si
+   8 joueurs ne tiennent pas sur un très petit écran. Aucun !important.
+   ========================================================= */
+
+main.wsv1-screen.ws2 {
+  position: relative;
+  isolation: isolate;
+  container: ws2screen / size;
+  gap: clamp(6px, 1.6cqh, 18px);
+  color: #fff;
+  font-family: "Fredoka", "DM Sans", system-ui, sans-serif;
+}
+
+main.ws2 *,
+main.ws2 *::before,
+main.ws2 *::after { box-sizing: border-box; }
+
+main.ws2 > * { flex-shrink: 0; }
+
+body:has(main.ws2) .economy-hud { display: none; }
+
+/* ---------- Fond ---------- */
+
+.ws2-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 55% 22% at 50% 37%, rgba(180, 80, 255, .32), transparent 72%),
+    radial-gradient(ellipse 90% 30% at 50% 100%, rgba(170, 60, 240, .45), transparent 72%),
+    radial-gradient(ellipse 70% 16% at 50% 3%, rgba(150, 70, 255, .26), transparent 72%),
+    linear-gradient(180deg, #1c0a52 0%, #23106a 52%, #2a0f78 100%);
+}
+
+/* Vagues lumineuses en bas de l'écran */
+.ws2-wave {
+  position: absolute;
+  left: -20%;
+  right: -20%;
+  bottom: -6%;
+  height: 22%;
+  border-radius: 50% 50% 0 0 / 70% 70% 0 0;
+  border-top: 2px solid rgba(220, 120, 255, .55);
+  background: linear-gradient(180deg, rgba(190, 80, 255, .28), rgba(120, 40, 220, .05));
+  box-shadow: 0 -10px 30px rgba(200, 90, 255, .35);
+}
+
+.ws2-wave::before {
+  content: "";
+  position: absolute;
+  left: 18%;
+  right: -10%;
+  top: -36%;
+  height: 80%;
+  border-radius: 50% 50% 0 0 / 80% 80% 0 0;
+  border-top: 1.5px solid rgba(255, 140, 230, .4);
+}
+
+/* ---------- En-tête : flèche retour + logo ---------- */
+
+.ws2-header {
+  position: relative;
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  min-height: 44px;
+}
+
+.ws2-exit {
+  grid-column: 1;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.ws2-exit img {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  filter: drop-shadow(0 0 7px rgba(188, 76, 255, .62));
+}
+
+.ws2-logo {
+  grid-column: 2;
+  justify-self: center;
+  display: block;
+  width: auto;
+  height: clamp(40px, 7.4cqh, 72px);
+  filter: drop-shadow(0 0 10px rgba(190, 90, 255, .6));
+}
+
+/* ---------- Titre ---------- */
+
+.ws2-intro {
+  display: grid;
+  gap: clamp(4px, 1cqh, 12px);
+  text-align: center;
+}
+
+main.ws2 .ws2-title {
+  margin: 0;
+  font-size: min(clamp(23px, 4.6cqh, 40px), 8.2cqw);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: 0;
+  text-wrap: balance;
+  color: #fff;
+  text-shadow: 0 0 14px rgba(230, 150, 255, .85), 0 0 30px rgba(190, 80, 255, .6);
+}
+
+.ws2-text {
+  margin: 0 auto;
+  max-width: 20em;
+  font-size: min(clamp(14px, 2.4cqh, 20px), 4.4cqw);
+  font-weight: 500;
+  line-height: 1.25;
+  color: #ded2fb;
+  text-wrap: balance;
+}
+
+/* ---------- Illustration : groupe + anneau du temps restant ---------- */
+
+.ws2-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(14px, 6cqw, 46px);
+}
+
+.ws2-ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(96px, 20cqh, 200px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(60, 20, 130, .85) 0 58%, rgba(120, 50, 220, .25) 66%, transparent 72%);
+}
+
+.ws2-ring::before {
+  content: "";
+  position: absolute;
+  inset: 12%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(200, 120, 255, .35), transparent 70%);
+  filter: blur(6px);
+}
+
+.ws2-arc {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  transform: rotate(-90deg);
+}
+
+.ws2-track {
+  fill: none;
+  stroke: rgba(150, 80, 255, .35);
+  stroke-width: 2.5;
+}
+
+.ws2-progress {
+  fill: none;
+  stroke: #fbeaff;
+  stroke-width: 3.6;
+  stroke-linecap: round;
+  stroke-dasharray: 100 100;
+  filter: drop-shadow(0 0 3px #e070ff) drop-shadow(0 0 6px rgba(200, 80, 255, .8));
+  transition: stroke-dasharray .12s linear;
+}
+
+.ws2-group {
+  position: relative;
+  width: 64%;
+  height: auto;
+  overflow: visible;
+  filter: drop-shadow(0 0 10px rgba(200, 120, 255, .7));
+}
+
+.ws2-front {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: ws2Breathe 2.6s ease-in-out infinite;
+}
+
+.ws2-side {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: ws2Nod 2.6s ease-in-out infinite;
+}
+
+.ws2-side.is-right { animation-delay: -1.3s; }
+
+/* Traits dorés de part et d'autre */
+.ws2-rays {
+  position: relative;
+  width: clamp(26px, 6.5cqh, 58px);
+  aspect-ratio: 1;
+}
+
+.ws2-rays i {
+  position: absolute;
+  right: 0;
+  height: clamp(3px, .55cqh, 5px);
+  border-radius: 3px;
+  background: linear-gradient(90deg, #ffd56a, #ffb02e);
+  box-shadow: 0 0 8px rgba(255, 190, 60, .8);
+  transform-origin: 100% 50%;
+  animation: ws2Rays 1.8s ease-in-out infinite;
+}
+
+.ws2-rays i:nth-child(1) { top: 18%; width: 72%; transform: rotate(38deg); }
+.ws2-rays i:nth-child(2) { top: 50%; width: 92%; transform: rotate(14deg); animation-delay: .2s; }
+.ws2-rays i:nth-child(3) { top: 82%; width: 54%; transform: rotate(-6deg); animation-delay: .4s; }
+
+.ws2-rays.is-right { transform: scaleX(-1); }
+
+/* Temps restant de la manche + joueurs prêts */
+main.ws2 .ws2-timer {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: calc(-1 * clamp(2px, .8cqh, 10px)) 0 0;
+  padding: 4px 12px;
+  border: 1.5px solid rgba(180, 120, 255, .45);
+  border-radius: 999px;
+  background: rgba(45, 18, 110, .6);
+  font-family: "DM Sans", system-ui, sans-serif;
+  font-size: clamp(12px, 1.8cqh, 15px);
+  font-weight: 700;
+  color: #e7dcff;
+  font-variant-numeric: tabular-nums;
+}
+
+.ws2-timer b { font-weight: 800; color: #fff; }
+
+.ws2-clock {
+  width: 13px;
+  height: 13px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  background:
+    linear-gradient(currentColor, currentColor) 50% 25% / 2px 40% no-repeat,
+    linear-gradient(currentColor, currentColor) 70% 50% / 36% 2px no-repeat;
+}
+
+.ws2-count {
+  margin-left: 4px;
+  padding-left: 8px;
+  border-left: 1.5px solid rgba(180, 120, 255, .45);
+  font-style: normal;
+  color: #c9b8f2;
+}
+
+.ws2-timer.is-danger { border-color: #ff6fd8; color: #ffd0f2; box-shadow: 0 0 12px rgba(255, 90, 200, .45); }
+
+/* ---------- Liste des joueurs ---------- */
+
+main.ws2 .ws2-card {
+  flex: 0 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: 460px;
+  align-self: center;
+  display: flex;
+  padding: clamp(2px, .5cqh, 6px) clamp(10px, 3cqw, 20px);
+  border: 2px solid transparent;
+  border-radius: clamp(18px, 3cqh, 28px);
+  background:
+    linear-gradient(180deg, rgba(42, 16, 104, .92), rgba(30, 10, 82, .92)) padding-box,
+    linear-gradient(160deg, #f19cff, #a855ff 45%, #e070ff) border-box;
+  box-shadow: 0 0 22px rgba(200, 90, 255, .55), inset 0 0 24px rgba(150, 70, 255, .18);
+}
+
+.ws2-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.ws2-list::-webkit-scrollbar { display: none; }
+
+.ws2-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(8px, 3cqw, 16px);
+  min-height: clamp(48px, 7.4cqh, 74px);
+  padding: clamp(5px, .8cqh, 9px) 0;
+}
+
+.ws2-row + .ws2-row { border-top: 1px solid rgba(180, 110, 255, .28); }
+
+.ws2-avatar {
+  display: grid;
+  place-items: center;
+  width: clamp(38px, 6cqh, 58px);
+  aspect-ratio: 1;
+  padding: 2px;
+  border: 2px solid #e07cff;
+  border-radius: 50%;
+  background: rgba(70, 25, 140, .9);
+  box-shadow: 0 0 10px rgba(230, 110, 255, .7), inset 0 0 8px rgba(230, 110, 255, .35);
+  overflow: hidden;
+}
+
+.ws2-avatar-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.ws2-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ws2-name b {
+  overflow: hidden;
+  font-size: min(clamp(16px, 2.7cqh, 24px), 4.6cqw);
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ws2-name small {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(200, 120, 255, .22);
+  font-family: "DM Sans", system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  color: #e9cfff;
+}
+
+.ws2-crown {
+  flex-shrink: 0;
+  width: clamp(18px, 3cqh, 26px);
+  height: auto;
+  filter: drop-shadow(0 0 4px rgba(255, 190, 60, .7));
+}
+
+.ws2-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: clamp(5px, .8cqh, 8px) clamp(10px, 2.6cqw, 16px);
+  border: 1.5px solid;
+  border-radius: 999px;
+  font-family: "DM Sans", system-ui, sans-serif;
+  font-size: min(clamp(12px, 1.9cqh, 16px), 3.4cqw);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.ws2-status.is-ready {
+  border-color: rgba(70, 225, 160, .65);
+  background: linear-gradient(180deg, rgba(25, 110, 95, .75), rgba(18, 80, 75, .75));
+  color: #9ef5cf;
+  box-shadow: 0 0 10px rgba(60, 220, 150, .3);
+}
+
+.ws2-status.is-ready svg { width: 1.25em; height: 1.25em; color: #3fe39d; }
+
+.ws2-status.is-writing {
+  border-color: rgba(170, 110, 255, .45);
+  background: rgba(60, 24, 130, .75);
+  color: #efe6ff;
+}
+
+.ws2-status.is-writing i {
+  width: 1.15em;
+  height: 1.15em;
+  border: 2.5px dotted #f2e6ff;
+  border-radius: 50%;
+  animation: ws2Spin 1.4s linear infinite;
+}
+
+/* ---------- Message du bas ---------- */
+
+main.ws2 .ws2-note {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 3cqw, 18px);
+  width: 100%;
+  max-width: 460px;
+  margin: 0;
+  padding: clamp(9px, 1.6cqh, 16px) clamp(16px, 5cqw, 30px);
+  border: 2px solid rgba(190, 120, 255, .55);
+  border-radius: 999px;
+  background: rgba(60, 24, 130, .62);
+  box-shadow: 0 0 16px rgba(170, 80, 255, .35), inset 0 1px 0 rgba(255, 255, 255, .08);
+  font-family: "DM Sans", system-ui, sans-serif;
+  font-size: min(clamp(12.5px, 2cqh, 17px), 3.9cqw);
+  font-weight: 600;
+  line-height: 1.3;
+  color: #efe6ff;
+}
+
+.ws2-note svg {
+  flex-shrink: 0;
+  width: clamp(20px, 3.4cqh, 30px);
+  height: auto;
+  filter: drop-shadow(0 0 5px rgba(255, 190, 60, .6));
+  animation: ws2Hourglass 3s ease-in-out infinite;
+}
+
+/* Tout le monde a validé : l'anneau s'allume, la liste passe au vert */
+main.ws2.is-all-ready .ws2-progress { stroke: #b6ffd9; filter: drop-shadow(0 0 4px #3fe39d); }
+
+/* 6 à 8 joueurs : illustration et lignes plus compactes pour tout afficher */
+main.ws2.is-crowded { gap: clamp(4px, .9cqh, 14px); }
+main.ws2.is-crowded .ws2-title { font-size: min(clamp(21px, 3.8cqh, 36px), 7.6cqw); }
+main.ws2.is-crowded .ws2-text { font-size: min(clamp(13px, 2cqh, 18px), 4.2cqw); }
+main.ws2.is-crowded .ws2-ring { width: clamp(64px, 12.5cqh, 150px); }
+main.ws2.is-crowded .ws2-rays { width: clamp(20px, 4.4cqh, 44px); }
+main.ws2.is-crowded .ws2-row { min-height: clamp(38px, 5.5cqh, 62px); padding: clamp(3px, .5cqh, 6px) 0; }
+main.ws2.is-crowded .ws2-avatar { width: clamp(30px, 4.5cqh, 50px); }
+main.ws2.is-crowded .ws2-name b { font-size: min(clamp(14.5px, 2.3cqh, 22px), 4.4cqw); }
+main.ws2.is-crowded .ws2-status { padding-block: clamp(3px, .6cqh, 7px); }
+main.ws2.is-crowded .ws2-note { padding-block: clamp(7px, 1.2cqh, 14px); }
+
+/* Très petits écrans (iPhone SE 1re génération…) */
+@container ws2screen (max-height: 600px) {
+  .ws2-ring { width: 76px; }
+  .ws2-rays { width: 24px; }
+  main.ws2 .ws2-text { font-size: 13px; }
+  .ws2-row { min-height: 44px; }
+  .ws2-avatar { width: 36px; }
+  main.ws2.is-crowded .ws2-ring { width: 58px; }
+  main.ws2.is-crowded .ws2-row { min-height: 36px; }
+  main.ws2.is-crowded .ws2-avatar { width: 28px; }
+}
+
+/* ---------- Fenêtre « Quitter la partie ? » ---------- */
+
+.wsv1-exit-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(12, 4, 38, .78);
+  backdrop-filter: blur(6px);
+  animation: ws2Fade .16s ease-out;
+}
+
+.wsv1-exit-modal {
+  width: min(100%, 360px);
+  padding: 26px 22px 20px;
+  border: 2px solid transparent;
+  border-radius: 26px;
+  background:
+    linear-gradient(180deg, #2c1074 0%, #1c0a52 100%) padding-box,
+    linear-gradient(160deg, #f19cff, #a855ff 45%, #e070ff) border-box;
+  box-shadow: 0 0 30px rgba(200, 90, 255, .55), 0 18px 40px rgba(5, 0, 20, .6);
+  color: #fff;
+  text-align: center;
+  font-family: "DM Sans", system-ui, sans-serif;
+  animation: ws2Pop .2s cubic-bezier(.2, .9, .3, 1.2);
+}
+
+.wsv1-exit-modal h2 {
+  margin: 0;
+  font-family: "Fredoka", "DM Sans", system-ui, sans-serif;
+  font-size: 25px;
+  font-weight: 700;
+  line-height: 1.1;
+  text-shadow: 0 0 12px rgba(230, 150, 255, .8);
+}
+
+.wsv1-exit-modal-text {
+  margin: 10px 0 0;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: #ded2fb;
+  text-wrap: balance;
+}
+
+.wsv1-exit-modal-actions {
+  display: grid;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.wsv1-exit-modal-actions button {
+  min-height: 50px;
+  margin: 0;
+  padding: 10px 18px;
+  border: 2.5px solid transparent;
+  border-radius: 999px;
+  font-family: "Fredoka", "DM Sans", system-ui, sans-serif;
+  font-size: 18px;
+  font-weight: 600;
+  color: #fff;
+  cursor: pointer;
+}
+
+/* Rester : bouton principal */
+.wsv1-exit-modal-actions [data-action="cancel"] {
+  order: 1;
+  background:
+    linear-gradient(180deg, #c06bff 0%, #9238f0 50%, #6a1fc8 100%) padding-box,
+    linear-gradient(160deg, #ffd0fb, #e58cff 50%, #a35cff) border-box;
+  box-shadow: 0 0 18px rgba(190, 90, 255, .65), inset 0 3px 0 rgba(255, 255, 255, .3);
+  text-shadow: 0 2px 3px rgba(0, 0, 0, .3);
+}
+
+/* Quitter : bouton secondaire rose */
+.wsv1-exit-modal-actions .danger {
+  order: 2;
+  border-color: rgba(255, 110, 200, .75);
+  background: rgba(90, 20, 90, .45);
+  color: #ffd3ef;
+}
+
+/* Hôte : retour au salon, inchangé, en lien discret */
+.wsv1-exit-modal-actions [data-action="lobby"] {
+  order: 3;
+  min-height: 40px;
+  border: 0;
+  background: transparent;
+  font-family: "DM Sans", system-ui, sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  color: #cbb8f5;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.wsv1-exit-modal-actions button:disabled { opacity: .6; cursor: default; }
+
+/* ---------- Animations ---------- */
+
+@keyframes ws2Breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.04); }
+}
+
+@keyframes ws2Nod {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4%); }
+}
+
+@keyframes ws2Rays {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .45; }
+}
+
+@keyframes ws2Spin { to { transform: rotate(360deg); } }
+
+@keyframes ws2Hourglass {
+  0%, 80% { transform: rotate(0); }
+  100% { transform: rotate(180deg); }
+}
+
+@keyframes ws2Fade { from { opacity: 0; } }
+
+@keyframes ws2Pop { from { opacity: 0; transform: scale(.92); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ws2-front, .ws2-side, .ws2-rays i, .ws2-note svg,
+  .wsv1-exit-modal-backdrop, .wsv1-exit-modal { animation: none; }
+  .ws2-status.is-writing i { animation-duration: 4s; }
+  .ws2-progress { transition: none; }
+}

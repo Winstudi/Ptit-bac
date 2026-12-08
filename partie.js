@@ -490,8 +490,7 @@
         <span>${isChooser ? "Valide-la ou relance la roue." : `${escapeHtml(chooserName)} valide la lettre…`}</span>`;
     }
     if (letter) {
-      return `<strong>La roue tourne…</strong>
-        <span>La lettre s’affiche à l’arrêt.</span>`;
+      return `<strong>La roue tourne…</strong>`;
     }
     return isChooser
       ? `<strong>C’est l’heure de la roue !</strong>
@@ -2163,38 +2162,145 @@ if (typeof socket !== "undefined") {
 
 /* ==== waiting-screen-v1.js ==== */
 (() => {
-"use strict";
-function esc(value=""){try{return escapeHtml(value);}catch{return String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[c]));}}
-function playerAvatar(player,index){const raw=String(player?.avatar||"");const isImage=Boolean(window.PtitBacProfilePhoto?.isImageAvatar?.(raw))||/^data:image\//i.test(raw);if(isImage)return `<div class="wsv1-avatar"><img src="${raw}" alt="" draggable="false"></div>`;const content=raw||String(player?.name||"?").slice(0,1).toUpperCase();return `<div class="wsv1-avatar"><span>${esc(content)}</span></div>`;}
-function renderWaitingV1(){
- clearInterval(session.timerHandle);const state=session.state;if(!state||state.phase!=="round")return;
- const players=Array.isArray(state.players)?state.players:[];const readyCount=players.filter(p=>p.submitted).length;const total=players.length;const allReady=total>0&&readyCount===total;
- setScreen(`
- <main class="wsv1-screen">
-   <header class="wsv1-brandbar" style="display:grid;grid-template-columns:1fr 62px 1fr;align-items:center;min-height:52px;width:100%;">
-     <button class="wsv1-exit" id="wsv1Exit" type="button" aria-label="Quitter la partie" style="justify-self:start;margin:0;">
-       <img src="/lobby-exit.png" alt="">
-     </button>
-     <img class="wsv1-brand" src="/ptitbac.logo.png" alt="P’tit Bac" style="display:block;width:62px;height:52px;max-width:62px;max-height:52px;object-fit:contain;justify-self:center;">
-     <span aria-hidden="true"></span>
-   </header>
+  "use strict";
 
-   <section class="wsv1-main">
-     <div class="wsv1-timer" id="wsv1TimerRing" style="--wsv1-progress:100%"><div><strong id="wsv1Timer">${Math.max(0,Number(state.duration||0))}</strong><span>secondes</span></div></div>
-     <h1 id="wsv1Title">${allReady?"Tout le monde est prêt !":"En attente des autres joueurs…"}</h1>
-     <p>Tes réponses sont enregistrées.</p>
-   </section>
+  /*
+   * Écran « En attente des autres joueurs » (manche en cours, mes réponses
+   * envoyées). Tout vient du serveur (room:state) : joueurs, avatars,
+   * p.submitted, roundEndsAt. Rien n'est décidé ici ; le passage à la
+   * vérification arrive avec la phase suivante.
+   * Même manche : la liste est mise à jour sur place, l'illustration et le
+   * compte à rebours continuent sans redémarrer.
+   */
+  const view = { key:"" };
 
-   <section class="wsv1-players">
-     <div class="wsv1-players-head"><h2>Joueurs prêts <span>(${readyCount}/${total})</span></h2>${!allReady?`<small>${total-readyCount} restant${total-readyCount>1?"s":""}</small>`:""}</div>
-     <div class="wsv1-player-list">${players.map((p,index)=>`<article class="wsv1-player ${p.submitted?"is-ready":"is-writing"}">${playerAvatar(p,index)}<strong>${esc(p.name)}</strong><span class="wsv1-state">${p.submitted?`<b class="wsv1-check">✓</b> Prêt`:`<i class="wsv1-spinner" aria-hidden="true"></i> En cours…`}</span></article>`).join("")}</div>
-   </section>
- </main>`);
- document.getElementById("wsv1Exit")?.addEventListener("click",()=>gameExitModal(state,me(),"wsv1-exit"));
- const tick=()=>{const timer=document.getElementById("wsv1Timer"),ring=document.getElementById("wsv1TimerRing");if(!timer||!ring)return;const remainingMs=Math.max(0,Number(state.roundEndsAt||0)-(typeof serverNowMs==="function"?serverNowMs():Date.now()));const seconds=Math.ceil(remainingMs/1000);timer.textContent=String(seconds);const durationMs=Math.max(1,Number(state.duration||0)*1000);const progress=Math.max(0,Math.min(100,(remainingMs/durationMs)*100));ring.style.setProperty("--wsv1-progress",`${progress}%`);ring.classList.toggle("is-danger",seconds<=10);if(seconds<=0)ring.classList.add("is-finished");};
- tick();session.timerHandle=setInterval(tick,100);
-}
-window.renderRoundWaiting=renderWaitingV1;try{renderRoundWaiting=renderWaitingV1;}catch{}
+  const esc = value => {
+    try { return escapeHtml(value); } catch {
+      return String(value ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#039;" }[c]));
+    }
+  };
+
+  const ART =
+    '<svg class="ws2-group" viewBox="0 0 200 140" aria-hidden="true">' +
+      '<defs>' +
+        '<linearGradient id="ws2Back" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d39bff"/><stop offset="1" stop-color="#9a45f2"/></linearGradient>' +
+        '<linearGradient id="ws2Front" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f0d4ff"/><stop offset=".55" stop-color="#c47bff"/><stop offset="1" stop-color="#a24cff"/></linearGradient>' +
+      '</defs>' +
+      '<g class="ws2-side is-left"><circle cx="42" cy="44" r="19" fill="url(#ws2Back)"/><path d="M8 112c0-26 15-42 34-42s34 16 34 42v4H8Z" fill="url(#ws2Back)"/></g>' +
+      '<g class="ws2-side is-right"><circle cx="158" cy="44" r="19" fill="url(#ws2Back)"/><path d="M124 112c0-26 15-42 34-42s34 16 34 42v4h-68Z" fill="url(#ws2Back)"/></g>' +
+      '<g class="ws2-front"><circle cx="100" cy="36" r="27" fill="url(#ws2Front)"/><path d="M50 124c0-35 22-56 50-56s50 21 50 56v6H50Z" fill="url(#ws2Front)"/>' +
+        '<path d="M86 22a18 18 0 0 1 16-8" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="5" stroke-linecap="round"/></g>' +
+    '</svg>';
+
+  const CROWN = '<svg class="ws2-crown" viewBox="0 0 24 18" aria-label="Hôte" role="img"><path d="M2 5l5 4 5-7 5 7 5-4-2 11H4Z" fill="#ffc83a" stroke="#ffe9a6" stroke-width="1"/><rect x="4" y="15" width="16" height="2.4" rx="1" fill="#f0a51a"/></svg>';
+
+  function avatarMarkup(player) {
+    if (typeof window.PtitBacAvatars?.markup === "function") {
+      return window.PtitBacAvatars.markup(player?.avatar, "ws2-avatar-img", "", player?.id || player?.name || "");
+    }
+    return '<img class="ws2-avatar-img" src="/a1.webp" alt="">';
+  }
+
+  function rowsMarkup(players, myId) {
+    return players.map(p => {
+      const ready = !!p.submitted;
+      const mine = p.id === myId;
+      return '<li class="ws2-row' + (ready ? " is-ready" : " is-writing") + (mine ? " is-me" : "") + '">' +
+        '<span class="ws2-avatar">' + avatarMarkup(p) + '</span>' +
+        '<span class="ws2-name">' + (p.isHost ? CROWN : "") + '<b>' + esc(p.name || "Joueur") + '</b>' + (mine ? '<small>toi</small>' : "") + '</span>' +
+        (ready
+          ? '<span class="ws2-status is-ready"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Réponses envoyées</span>'
+          : '<span class="ws2-status is-writing"><i aria-hidden="true"></i>En cours…</span>') +
+      '</li>';
+    }).join("");
+  }
+
+  function summary(players) {
+    const total = players.length;
+    const ready = players.filter(p => p.submitted).length;
+    return { total, ready, all: total > 0 && ready === total };
+  }
+
+  function update(state) {
+    const main = document.querySelector("main.ws2");
+    const players = Array.isArray(state.players) ? state.players : [];
+    const s = summary(players);
+    main.classList.toggle("is-all-ready", s.all);
+    main.classList.toggle("is-crowded", s.total >= 6);
+    main.querySelector(".ws2-title").textContent = s.all ? "Tout le monde est prêt !" : "En attente des autres joueurs";
+    main.querySelector(".ws2-count").textContent = s.ready + "/" + s.total + (s.ready > 1 ? " prêts" : " prêt");
+    const list = main.querySelector(".ws2-list");
+    const html = rowsMarkup(players, session.playerId);
+    if (list.dataset.html !== html) {
+      list.innerHTML = html;
+      list.dataset.html = html;
+    }
+  }
+
+  function renderWaitingV2() {
+    clearInterval(session.timerHandle);
+    const state = session.state;
+    if (!state || state.phase !== "round") return;
+
+    const key = [state.code, state.gameSessionId, state.roundIndex].join(":");
+    if (view.key === key && document.querySelector("main.ws2")) {
+      update(state);
+    } else {
+      view.key = key;
+      setScreen(
+        '<main class="wsv1-screen ws2">' +
+          '<div class="ws2-backdrop" aria-hidden="true"><i class="ws2-wave"></i></div>' +
+          '<header class="ws2-header">' +
+            '<button class="ws2-exit" id="wsv1Exit" type="button" aria-label="Quitter la partie"><img src="/back-arrow.png" alt=""></button>' +
+            '<img class="ws2-logo" src="/ptitbac.logo.png" alt="P’tit Bac" width="62" height="52">' +
+          '</header>' +
+          '<section class="ws2-intro">' +
+            '<h1 class="ws2-title">En attente des autres joueurs</h1>' +
+            '<p class="ws2-text">Tous les joueurs doivent avoir validé leurs réponses…</p>' +
+          '</section>' +
+          '<section class="ws2-art" aria-hidden="true">' +
+            '<span class="ws2-rays is-left"><i></i><i></i><i></i></span>' +
+            '<span class="ws2-ring">' +
+              '<svg class="ws2-arc" viewBox="0 0 100 100"><circle class="ws2-track" cx="50" cy="50" r="46"/><circle class="ws2-progress" id="wsv1TimerRing" cx="50" cy="50" r="46" pathLength="100"/></svg>' +
+              ART +
+            '</span>' +
+            '<span class="ws2-rays is-right"><i></i><i></i><i></i></span>' +
+          '</section>' +
+          '<p class="ws2-timer" id="wsv1TimerChip" role="timer" aria-label="Temps restant"><span class="ws2-clock" aria-hidden="true"></span><b id="wsv1Timer">' + Math.max(0, Number(state.duration || 0)) + '</b> s<em class="ws2-count"></em></p>' +
+          '<section class="ws2-card" aria-label="Joueurs"><ul class="ws2-list" aria-live="polite"></ul></section>' +
+          '<p class="ws2-note"><svg viewBox="0 0 24 30" aria-hidden="true"><path d="M3 2h18M3 28h18M5 2c0 8 7 9 7 13S5 20 5 28M19 2c0 8-7 9-7 13s7 5 7 13" fill="none" stroke="#ffc83a" stroke-width="2.6" stroke-linecap="round"/><path class="ws2-sand" d="M8 25c1-3 3-4 4-6 1 2 3 3 4 6Z" fill="#ff9a3d"/></svg><span>La partie continue automatiquement dès que tout le monde est prêt.</span></p>' +
+        '</main>'
+      );
+      update(state);
+      document.getElementById("wsv1Exit")?.addEventListener("click", () => gameExitModal(session.state || state, me(), "wsv1-exit", {
+        text:"Tu es sur le point de quitter la partie en cours.",
+        stay:"Rester dans la partie",
+        leave:"Quitter la partie"
+      }));
+    }
+
+    // Compte à rebours de la manche (heure serveur), comme avant.
+    const tick = () => {
+      const current = session.state;
+      const timer = document.getElementById("wsv1Timer");
+      const ring = document.getElementById("wsv1TimerRing");
+      if (!timer || !ring || !current) return;
+      const remainingMs = Math.max(0, Number(current.roundEndsAt || 0) - (typeof serverNowMs === "function" ? serverNowMs() : Date.now()));
+      const seconds = Math.ceil(remainingMs / 1000);
+      if (timer.textContent !== String(seconds)) timer.textContent = String(seconds);
+      const durationMs = Math.max(1, Number(current.duration || 0) * 1000);
+      const progress = Math.max(0, Math.min(100, (remainingMs / durationMs) * 100));
+      ring.style.strokeDasharray = progress.toFixed(2) + " 100";
+      const chip = document.getElementById("wsv1TimerChip");
+      chip?.classList.toggle("is-danger", seconds <= 10);
+      chip?.classList.toggle("is-finished", seconds <= 0);
+    };
+    tick();
+    session.timerHandle = setInterval(tick, 100);
+  }
+
+  window.renderRoundWaiting = renderWaitingV2;
+  try { renderRoundWaiting = renderWaitingV2; } catch {}
 })();
 
 /* ==== validation-screen-v1.js ==== */
@@ -3226,14 +3332,9 @@ try{renderScoreboard=render;}catch{}
     patchExitModal(".asv1-exit-modal-backdrop");
   }
 
-  function syncWaiting() {
-    const root = document.querySelector(".wsv1-screen");
-    if (root) useBackArrow(root.querySelector("#wsv1Exit img"));
-  }
-
   function sync() {
     scheduled = false;
-    for (const step of [syncCategories, syncLetter, syncRecap, syncAnswers, syncWaiting]) {
+    for (const step of [syncCategories, syncLetter, syncRecap, syncAnswers]) {
       try {
         step();
       } catch (error) {

@@ -52,7 +52,6 @@
     ".lobby-v5-profile-avatar",
     ".lobby-v5-invite-friend-avatar",
     ".pl-avatar",
-    ".wsv1-avatar",
     ".ptb-avatar-photo",
     ".avatar-emoji",
     ".cat-existing-chooser-avatar",
@@ -181,7 +180,6 @@
 
   function nearbyPlayerSeed(box) {
     const row = box.closest(
-      ".wsv1-player," +
       ".lobby-v5-player," +
       ".pl-player," +
       ".friends-v4-card," +
@@ -191,7 +189,6 @@
     );
 
     const name = row?.querySelector(
-      ".wsv1-player > strong," +
       ".lobby-v5-player-copy strong," +
       ".pl-player-copy > strong," +
       ".friends-v2-card-main > strong," +
@@ -208,7 +205,6 @@
 
     const rawAvatar = directAvatarValue(box);
     const nearby = box.closest(
-      ".wsv1-player," +
       ".lobby-v5-player," +
       ".pl-player," +
       ".lobby-v5-profile-modal," +
@@ -260,16 +256,6 @@
         const chooser = playerById(session?.state?.categoryChooserPlayerId);
         if (chooser) return chooser;
       } catch {}
-    }
-
-    if (box.matches(".wsv1-avatar")) {
-      const row = box.closest(".wsv1-player");
-      const rows = Array.from(
-        document.querySelectorAll(".wsv1-player-list .wsv1-player")
-      );
-      const index = rows.indexOf(row);
-      const player = livePlayers()[index];
-      if (player) return player;
     }
 
     return playerByVisibleIdentity(box);

@@ -57,7 +57,8 @@ const BUNDLES = Object.freeze([
       "answer-screen-v2.css",
       "results-screen-v2.css",
       "final-screen-v2.css",
-      "validation-screen-v2.css"
+      "validation-screen-v2.css",
+      "waiting-screen-v2.css"
     ])
   }),
   Object.freeze({
