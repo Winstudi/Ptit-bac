@@ -558,7 +558,14 @@
       const node = card();
       if (node) {
         node.classList.remove("is-hit");
-        if (victim()?.eliminated) node.classList.add("is-out");
+        // Élimination : carte grisée et étiquette tout de suite, même quand
+        // cette explosion termine la partie (pas d'autre rendu avant la fin).
+        if (victim()?.eliminated) {
+          node.classList.add("is-out");
+          if (!node.querySelector(".pbb-out-tag")) {
+            node.insertAdjacentHTML("beforeend", '<span class="pbb-out-tag">Éliminé</span>');
+          }
+        }
       }
       wrap.classList.remove("is-gone");
       if (wrap.animate && !reduce) {
@@ -573,11 +580,14 @@
 
   function renderGame() {
     const count = state.players.length;
-    const holder = state.players.find(player => player.id === state.holderId);
-    const holderIndex = state.players.findIndex(player => player.id === state.holderId);
-    const mine = state.holderId === me.playerId;
     const event = state.lastEvent || {};
-    const exploding = event.type === "explode" && !state.holderId;
+    // Explosion en cours : annoncée par l'événement seul (jusqu'à la bombe
+    // suivante ou la fin de partie). Personne ne tient la bombe pendant ce temps.
+    const exploding = event.type === "explode";
+    const holderId = exploding ? null : state.holderId;
+    const holder = state.players.find(player => player.id === holderId);
+    const holderIndex = state.players.findIndex(player => player.id === holderId);
+    const mine = !!holderId && holderId === me.playerId;
     const size = seatSize(count);
 
     // Nouvelle explosion annoncée par le serveur : on la joue une seule fois.
@@ -598,7 +608,7 @@
         : player;
       const classes = [
         "pbb-seat",
-        player.id === state.holderId ? "is-holder" : "",
+        player.id === holderId ? "is-holder" : "",
         shown.eliminated && !(isVictim && phase === "impact") ? "is-out" : "",
         !player.connected ? "is-offline" : "",
         player.id === me.playerId ? "is-me" : "",
@@ -613,7 +623,7 @@
         </div>`;
     }).join("");
 
-    const typed = typingFrom.playerId === state.holderId && typingFrom.bombId === state.bombId ? typingFrom.text : "";
+    const typed = typingFrom.playerId === holderId && typingFrom.bombId === state.bombId ? typingFrom.text : "";
     const waitingText = !holder
       ? (exploding ? "💥 BOUM !" : "La bombe arrive…")
       : mine ? "" : `${holder.name} cherche${typed ? ` : « ${typed} »` : "…"}`;

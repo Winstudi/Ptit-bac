@@ -373,6 +373,10 @@ function createBombMode(io, {
       if (victim.lives === 0) victim.eliminated = true;
     }
     room.checking = false;
+    // Plus personne ne tient la bombe pendant l'explosion, y compris quand
+    // elle termine la partie : les clients jouent la même animation
+    // (vol, impact, vie perdue, élimination) pour chaque explosion.
+    room.holderId = null;
     room.lastEvent = {
       type: "explode",
       bombId,
@@ -388,7 +392,6 @@ function createBombMode(io, {
       return;
     }
 
-    room.holderId = null;
     emit(room);
     const nextHolder = nextAliveAfter(room, victim?.id);
     room.nextTimer = setTimer(() => startBomb(room, nextHolder || alivePlayers(room)[0]), EXPLOSION_PAUSE_MS);

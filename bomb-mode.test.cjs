@@ -16,8 +16,9 @@ function harness({ validateAnswer, ...options } = {}) {
   io.sockets = { sockets: new Map() };
 
   const mode = createBombMode(io, {
-    validateAnswer: validateAnswer || (async ({ category, answer }) => ({
-      valid: wordsFor(category, answer.charAt(0).toUpperCase()).some(word => word.toLowerCase() === answer.toLowerCase())
+    // Lettre tirée (et non 1re lettre du mot : « Écureuil » compte pour E).
+    validateAnswer: validateAnswer || (async ({ category, letter, answer }) => ({
+      valid: wordsFor(category, letter).some(word => word.toLowerCase() === answer.toLowerCase())
     })),
     now: () => clock,
     setTimer: (fn, ms) => { const id = nextTimer++; timers.set(id, { fn, at: clock + Math.max(0, ms) }); return id; },
@@ -52,7 +53,7 @@ function harness({ validateAnswer, ...options } = {}) {
   }
 
   const state = () => [...broadcasts].reverse().find(item => item.event === "bomb:state")?.data;
-  return { mode, connect, advance, state };
+  return { mode, connect, advance, state, broadcasts: () => broadcasts };
 }
 
 /** Salon privé : chaque joueur humain se déclare prêt (comme en Classique). */
@@ -518,4 +519,118 @@ test("niveau de progression affiché pour chaque joueur", async () => {
   await new Promise(resolve => setImmediate(resolve));
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(h.state().players[0].level, 12);
+});
+
+/*
+ * Explosions et éliminations : chaque explosion (la dernière comprise) est
+ * annoncée de la même façon à tous, pour les bots comme pour les humains.
+ * Cause du bug corrigé : l'explosion qui laissait un seul survivant gardait
+ * holderId sur la victime, donc les clients ne jouaient pas l'animation.
+ */
+function explosionsOf(h) {
+  return h.broadcasts().filter(b => b.event === "bomb:state" && b.data.lastEvent?.type === "explode")
+    .map(b => b.data)
+    .filter((data, i, all) => all.findIndex(other => other.lastEvent.at === data.lastEvent.at && other.lastEvent.bombId === data.lastEvent.bombId) === i);
+}
+
+async function bombGame({ bots = 2, humans = 1, lives = 2 } = {}) {
+  // Personne ne trouve de mot : chaque bombe explose sur son porteur.
+  const h = harness({ validateAnswer: async () => ({ valid: false, reason: "test" }) });
+  const sockets = [];
+  const host = h.connect();
+  const created = await host.call("bomb:create", { name: "Ju" });
+  sockets.push([host, created.playerId]);
+  for (let i = 1; i < humans; i += 1) {
+    const socket = h.connect();
+    const joined = await socket.call("bomb:join", { code: created.code, name: `Humain${i}` });
+    sockets.push([socket, joined.playerId]);
+  }
+  for (let i = 0; i < bots; i += 1) {
+    assert.equal((await host.call("bomb:addBot", { code: created.code, playerId: created.playerId })).ok, true);
+  }
+  await host.call("bomb:updateSettings", { code: created.code, playerId: created.playerId, lives, fuseSeconds: 15 });
+  await readyAll(created.code, ...sockets);
+  assert.equal((await host.call("bomb:start", { code: created.code, playerId: created.playerId })).ok, true);
+  return { h, code: created.code, sockets };
+}
+
+test("explosions : même annonce pour chaque explosion, la dernière comprise (bots et humains)", async () => {
+  for (const setup of [{ bots: 2, humans: 1 }, { bots: 0, humans: 3 }, { bots: 1, humans: 2 }]) {
+    const { h } = await bombGame({ ...setup, lives: 2 });
+    for (let i = 0; i < 40 && h.state().phase !== "finished"; i += 1) await h.advance(5_000);
+    const final = h.state();
+    assert.equal(final.phase, "finished", JSON.stringify(setup));
+    const booms = explosionsOf(h);
+    assert.equal(booms.length, 3 * 2 - 1, "une explosion par vie perdue, jusqu'au dernier survivant");
+
+    const lives = new Map(booms[0].players.map(p => [p.id, 2]));
+    for (const [index, s] of booms.entries()) {
+      const victim = s.players.find(p => p.id === s.lastEvent.playerId);
+      assert.equal(s.holderId, null, `explosion ${index + 1} : plus de porteur pendant l'explosion`);
+      assert.equal(s.fuseLit, false);
+      assert.equal(s.phase, "playing", "l'animation se joue avant l'écran de fin");
+      lives.set(victim.id, lives.get(victim.id) - 1);
+      assert.equal(victim.lives, lives.get(victim.id), "une seule vie en moins, au moment de l'explosion");
+      assert.equal(victim.eliminated, victim.lives === 0);
+      assert.equal(s.lastEvent.eliminated, victim.lives === 0);
+    }
+
+    const last = booms.at(-1);
+    assert.equal(last.lastEvent.eliminated, true, "la dernière explosion élimine");
+    assert.equal(last.players.filter(p => !p.eliminated).length, 1);
+    const survivor = last.players.find(p => !p.eliminated);
+    assert.equal(final.winnerId, survivor.id, "le dernier survivant gagne");
+    assert.equal(final.lastEvent.type, "finished");
+    assert.equal(final.lastEvent.at - last.lastEvent.at, 3_200, "la fin arrive après la pause d'explosion");
+  }
+});
+
+async function lastTwoScenario() {
+  const words = new Set();
+  const h = harness({ validateAnswer: async ({ answer }) => ({ valid: words.has(answer) }) });
+  const ju = h.connect();
+  const created = await ju.call("bomb:create", { name: "Ju" });
+  await ju.call("bomb:addBot", { code: created.code, playerId: created.playerId });
+  await ju.call("bomb:updateSettings", { code: created.code, playerId: created.playerId, lives: 1, fuseSeconds: 15 });
+  await readyAll(created.code, [ju, created.playerId]);
+  await ju.call("bomb:start", { code: created.code, playerId: created.playerId });
+  for (let i = 0; i < 20 && !h.state().holderId; i += 1) await h.advance(250);
+  // Premier porteur tiré au hasard : on rejoue tant que ce n'est pas Ju.
+  if (h.state().holderId !== created.playerId) return false;
+  const s = h.state();
+  const bot = s.players.find(p => p.id !== created.playerId);
+  // Ju répond juste avant la fin de la mèche : le bot reçoit la bombe et elle explose aussitôt.
+  await h.advance(s.fuseEndsAt - s.serverNow - 600);
+  const word = wordsFor(h.state().category, h.state().letter)[0];
+  words.add(word);
+  const res = await ju.call("bomb:answer", { code: created.code, playerId: created.playerId, answer: word });
+  assert.equal(res.accepted, true);
+  assert.equal(h.state().holderId, bot.id);
+  await h.advance(700);
+  const boom = h.state();
+  assert.equal(boom.lastEvent.type, "explode");
+  assert.equal(boom.lastEvent.playerId, bot.id);
+  assert.equal(boom.lastEvent.eliminated, true);
+  assert.equal(boom.holderId, null, "le bot éliminé n'est plus affiché comme porteur");
+  assert.equal(boom.phase, "playing");
+  await h.advance(3_300);
+  assert.equal(h.state().phase, "finished");
+  assert.equal(h.state().winnerId, created.playerId);
+  return true;
+}
+
+test("deux derniers joueurs : la bombe passe puis explose sur l'autre, fin correcte", async () => {
+  let ran = false;
+  for (let i = 0; i < 40 && !ran; i += 1) ran = await lastTwoScenario();
+  assert.ok(ran, "scénario joué");
+});
+
+test("client : chaque explosion est animée, même celle qui termine la partie", () => {
+  const client = require("node:fs").readFileSync(require("node:path").join(__dirname, "bombe.js"), "utf8");
+  // L'animation dépend de l'événement seul, plus du champ holderId.
+  assert.match(client, /const exploding = event\.type === "explode";/);
+  assert.match(client, /const holderId = exploding \? null : state\.holderId;/);
+  assert.doesNotMatch(client, /event\.type === "explode" && !state\.holderId/);
+  // Élimination : étiquette posée à la fin de l'impact, sans attendre un autre rendu.
+  assert.match(client, /node\.insertAdjacentHTML\("beforeend", '<span class="pbb-out-tag">Éliminé<\/span>'\)/);
 });
