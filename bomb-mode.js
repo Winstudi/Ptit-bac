@@ -31,6 +31,9 @@ const EXPLOSION_PAUSE_MS = 3_200;
 const FIRST_BOMB_DELAY_MS = 2_400;
 const ROOM_IDLE_MS = 30 * 60_000;
 const DISCONNECT_GRACE_MS = 45_000;
+// Mèche terminée pendant la vérification d'une réponse reçue à temps :
+// attente maximale du verdict (la vérification IA s'arrête d'elle-même à 6 s).
+const CHECK_GRACE_MS = 7_000;
 
 // Réglages du salon privé Bombe (l'hôte les modifie dans le salon).
 const LIVES_OPTIONS = Object.freeze([1, 2, 3, 4, 5]);
@@ -276,20 +279,28 @@ function createBombMode(io, {
     return { room, player };
   }
 
+  /**
+   * Joueur suivant dans l'ordre de la table : d'abord un autre survivant
+   * connecté (ou bot), sinon un autre survivant même déconnecté (période de
+   * grâce), et seulement s'il n'y a personne d'autre, le joueur lui-même.
+   */
   function nextAliveAfter(room, playerId) {
     const order = room.players;
     if (!order.length) return null;
     const start = Math.max(0, order.findIndex(player => player.id === playerId));
-    for (let step = 1; step <= order.length; step += 1) {
-      const candidate = order[(start + step) % order.length];
-      if (!candidate.eliminated && (candidate.isBot || candidate.connected)) return candidate;
-    }
-    // Personne de connecté : on garde un vivant, même déconnecté.
-    for (let step = 1; step <= order.length; step += 1) {
-      const candidate = order[(start + step) % order.length];
-      if (!candidate.eliminated) return candidate;
-    }
-    return null;
+    const others = [];
+    for (let step = 1; step < order.length; step += 1) others.push(order[(start + step) % order.length]);
+    return others.find(candidate => !candidate.eliminated && (candidate.isBot || candidate.connected))
+      || others.find(candidate => !candidate.eliminated)
+      || order.find(candidate => candidate.id === playerId && !candidate.eliminated)
+      || null;
+  }
+
+  /** Prochaine bombe : le porteur est choisi au moment où elle part, jamais avant. */
+  function startNextBomb(room, afterId) {
+    if (room.phase !== "playing") return;
+    const next = nextAliveAfter(room, afterId) || alivePlayers(room)[0];
+    if (next) startBomb(room, next);
   }
 
   function drawCategory(room) {
@@ -328,7 +339,14 @@ function createBombMode(io, {
       if (room.phase !== "playing" || room.bombId !== bombId || room.passes !== passes || room.holderId !== holder.id) return;
       const choices = wordsFor(room.category, room.letter).filter(word => !room.used.has(normalized(word)));
       if (!choices.length) return;
-      submit(room, holder, pick(choices)).catch(() => {});
+      submit(room, holder, pick(choices)).then(result => {
+        // Réponse refusée : comme un humain, le bot peut réessayer tant
+        // qu'il tient la même bombe.
+        if (result?.ok && !result.accepted && !result.late &&
+          room.phase === "playing" && room.bombId === bombId && room.holderId === holder.id) {
+          scheduleBot(room);
+        }
+      }).catch(() => {});
     }, delay);
   }
 
@@ -343,6 +361,7 @@ function createBombMode(io, {
     room.holderId = holder.id;
     room.passes = 0;
     room.checking = false;
+    room.explodeAfterCheck = 0;
     room.fuseMs = room.mode === "private" ? room.settings.fuseSeconds * 1_000 : randomFuse();
     room.fuseEndsAt = now() + room.fuseMs;
     room.lastEvent = { type: "bomb", bombId: room.bombId, playerId: holder.id, at: now() };
@@ -363,8 +382,20 @@ function createBombMode(io, {
     emit(room);
   }
 
-  function explode(room, bombId) {
+  function explode(room, bombId, { force = false } = {}) {
     if (room.phase !== "playing" || room.bombId !== bombId) return;
+    // Une réponse reçue avant la fin de la mèche est en cours de vérification :
+    // l'explosion attend le verdict (voir submit). Garde-fou si la
+    // vérification ne répond jamais.
+    if (room.checking && !force) {
+      room.explodeAfterCheck = bombId;
+      room.fuseTimer = setTimer(() => {
+        room.fuseTimer = null;
+        explode(room, bombId, { force: true });
+      }, CHECK_GRACE_MS);
+      return;
+    }
+    room.explodeAfterCheck = 0;
     clearTimers(room);
     room.fuseEndsAt = 0;
     const victim = room.players.find(player => player.id === room.holderId);
@@ -393,8 +424,8 @@ function createBombMode(io, {
     }
 
     emit(room);
-    const nextHolder = nextAliveAfter(room, victim?.id);
-    room.nextTimer = setTimer(() => startBomb(room, nextHolder || alivePlayers(room)[0]), EXPLOSION_PAUSE_MS);
+    const victimId = victim?.id;
+    room.nextTimer = setTimer(() => startNextBomb(room, victimId), EXPLOSION_PAUSE_MS);
   }
 
   function refuse(room, holder, answer, reason) {
@@ -441,14 +472,17 @@ function createBombMode(io, {
         : { valid: false, reason: "Mot non reconnu" };
     }
 
-    // La bombe a pu exploser, ou la partie s'arrêter, pendant la vérification.
+    // La bombe a pu exploser (garde-fou), ou la partie s'arrêter, pendant la vérification.
     if (room.phase !== "playing" || room.bombId !== bombId || room.passes !== passes || room.holderId !== holder.id) {
       return { ok: true, accepted: false, late: true };
     }
     room.checking = false;
+    // La mèche est arrivée au bout pendant la vérification de cette réponse.
+    const fuseEnded = room.explodeAfterCheck === bombId;
 
     if (!verdict?.valid) {
       refuse(room, holder, answer, verdict?.reason || "Réponse refusée");
+      if (fuseEnded) explode(room, bombId);
       return { ok: true, accepted: false };
     }
 
@@ -466,6 +500,12 @@ function createBombMode(io, {
       at: now()
     };
     emit(room);
+    // Réponse valide reçue à temps : la bombe est passée, mais sa mèche est
+    // déjà consumée (elle ne repart pas à zéro) : elle explose chez le suivant.
+    if (fuseEnded) {
+      explode(room, bombId);
+      return { ok: true, accepted: true };
+    }
     scheduleBot(room);
     return { ok: true, accepted: true };
   }
@@ -512,15 +552,24 @@ function createBombMode(io, {
       room.players = room.players.filter(item => item.id !== player.id);
     } else {
       player.connected = false;
-      if (room.phase === "playing" && !player.eliminated) {
+      // Partie déjà jouée (dernière explosion, écran de fin imminent) : le
+      // vainqueur qui s'en va reste le vainqueur.
+      const decided = alivePlayers(room).length <= 1;
+      if (room.phase === "playing" && !player.eliminated && !decided) {
         player.eliminated = true;
         player.lives = 0;
         const alive = alivePlayers(room);
         if (alive.length <= 1) return finish(room, alive[0] || null);
         if (room.holderId === player.id) {
-          const next = nextAliveAfter(room, player.id);
+          // Le porteur part : plus personne ne tient la bombe, une nouvelle
+          // bombe part peu après chez le joueur suivant encore présent.
           clearTimers(room);
-          room.nextTimer = setTimer(() => startBomb(room, next || alive[0]), 800);
+          room.holderId = null;
+          room.fuseEndsAt = 0;
+          room.checking = false;
+          room.explodeAfterCheck = 0;
+          const leftId = player.id;
+          room.nextTimer = setTimer(() => startNextBomb(room, leftId), 800);
         }
       }
     }
@@ -619,7 +668,8 @@ function createBombMode(io, {
     room.lastEvent = { type: "start", at: now() };
     emit(room);
     const first = pick(room.players);
-    room.nextTimer = setTimer(() => startBomb(room, first), FIRST_BOMB_DELAY_MS);
+    // Si le joueur tiré est parti entre-temps, la bombe va au suivant.
+    room.nextTimer = setTimer(() => (first.eliminated ? startNextBomb(room, first.id) : startBomb(room, first)), FIRST_BOMB_DELAY_MS);
     return true;
   }
 

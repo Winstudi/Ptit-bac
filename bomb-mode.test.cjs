@@ -53,7 +53,7 @@ function harness({ validateAnswer, ...options } = {}) {
   }
 
   const state = () => [...broadcasts].reverse().find(item => item.event === "bomb:state")?.data;
-  return { mode, connect, advance, state, broadcasts: () => broadcasts };
+  return { mode, connect, advance, state, broadcasts: () => broadcasts, now: () => clock };
 }
 
 /** Salon privé : chaque joueur humain se déclare prêt (comme en Classique). */
@@ -600,7 +600,7 @@ async function lastTwoScenario() {
   const s = h.state();
   const bot = s.players.find(p => p.id !== created.playerId);
   // Ju répond juste avant la fin de la mèche : le bot reçoit la bombe et elle explose aussitôt.
-  await h.advance(s.fuseEndsAt - s.serverNow - 600);
+  await h.advance(s.fuseEndsAt - h.now() - 600);
   const word = wordsFor(h.state().category, h.state().letter)[0];
   words.add(word);
   const res = await ju.call("bomb:answer", { code: created.code, playerId: created.playerId, answer: word });
@@ -633,4 +633,249 @@ test("client : chaque explosion est animée, même celle qui termine la partie",
   assert.doesNotMatch(client, /event\.type === "explode" && !state\.holderId/);
   // Élimination : étiquette posée à la fin de l'impact, sans attendre un autre rendu.
   assert.match(client, /node\.insertAdjacentHTML\("beforeend", '<span class="pbb-out-tag">Éliminé<\/span>'\)/);
+});
+
+/* ------------------------------------------------------------------ */
+/* Transmission et mèche : régressions (audit du 8 décembre)           */
+
+/** Salon privé lancé, première bombe partie. validate : verdict contrôlé par le test. */
+async function liveGame({ humans = 2, bots = 0, lives = 2, fuse = 15, validate } = {}) {
+  const h = harness({ validateAnswer: validate || (async ({ category, letter, answer }) => ({
+    valid: wordsFor(category, letter).some(word => word.toLowerCase() === answer.toLowerCase())
+  })) });
+  const people = [];
+  const host = h.connect();
+  const created = await host.call("bomb:create", { name: "P0" });
+  people.push({ socket: host, id: created.playerId });
+  for (let i = 1; i < humans; i += 1) {
+    const socket = h.connect();
+    const joined = await socket.call("bomb:join", { code: created.code, name: `P${i}` });
+    people.push({ socket, id: joined.playerId });
+  }
+  for (let i = 0; i < bots; i += 1) await host.call("bomb:addBot", { code: created.code, playerId: created.playerId });
+  await host.call("bomb:updateSettings", { code: created.code, playerId: created.playerId, lives, fuseSeconds: fuse });
+  await readyAll(created.code, ...people.map(p => [p.socket, p.id]));
+  await host.call("bomb:start", { code: created.code, playerId: created.playerId });
+  for (let i = 0; i < 20 && !h.state().holderId; i += 1) await h.advance(250);
+  const code = created.code;
+  const person = id => people.find(p => p.id === id);
+  const answer = (id, text) => person(id).socket.call("bomb:answer", { code, playerId: id, answer: text });
+  const goodWord = () => wordsFor(h.state().category, h.state().letter)[0];
+  return { h, code, people, person, answer, goodWord };
+}
+
+const explodeEvents = h => h.broadcasts()
+  .filter(b => b.event === "bomb:state" && b.data.lastEvent?.type === "explode")
+  .map(b => b.data.lastEvent)
+  .filter((e, i, all) => all.findIndex(o => o.bombId === e.bombId && o.at === e.at) === i);
+
+test("mèche : ne repart pas à zéro quand la bombe passe, explosion à l'heure exacte, une seule fois", async () => {
+  const g = await liveGame({ humans: 3 });
+  const start = g.h.state();
+  const fuseEndsAt = start.fuseEndsAt;
+  assert.equal(start.fuseMs, 15_000);
+  await g.h.advance(2_000);
+  const res = await g.answer(start.holderId, g.goodWord());
+  assert.equal(res.accepted, true);
+  assert.equal(g.h.state().fuseEndsAt, fuseEndsAt, "même heure d'explosion après la passe");
+  assert.notEqual(g.h.state().holderId, start.holderId);
+  await g.h.advance(fuseEndsAt - g.h.now() - 1);
+  assert.equal(explodeEvents(g.h).length, 0, "pas d'explosion avant la fin");
+  await g.h.advance(1);
+  const booms = explodeEvents(g.h);
+  assert.equal(booms.length, 1);
+  assert.equal(booms[0].at, fuseEndsAt, "explosion exactement à la fin de la mèche");
+  await g.h.advance(2_000);
+  assert.equal(explodeEvents(g.h).length, 1, "jamais deux explosions pour une bombe");
+});
+
+test("mèche : aléatoire 15–30 s en partie publique, fixe en salon privé", async () => {
+  const h = harness();
+  const durations = new Set();
+  for (let i = 0; i < 6; i += 1) {
+    const s = h.connect();
+    await s.call("bomb:quick", { name: `Q${i}` });
+  }
+  await h.advance(60_000);
+  for (let i = 0; i < 40 && h.state().phase === "playing"; i += 1) {
+    const s = h.state();
+    if (s.fuseMs) durations.add(s.fuseMs);
+    await h.advance(5_000);
+  }
+  assert.ok([...durations].every(ms => ms >= 15_000 && ms <= 30_000));
+  assert.ok(durations.size >= 2, "plusieurs durées différentes");
+  const g = await liveGame({ humans: 2, fuse: 25 });
+  assert.equal(g.h.state().fuseMs, 25_000);
+});
+
+test("réponse reçue juste avant la fin : l'explosion attend le verdict (valide → la bombe passe)", async () => {
+  let release;
+  const g = await liveGame({ humans: 3, validate: () => new Promise(resolve => { release = resolve; }) });
+  const s = g.h.state();
+  const answerer = s.holderId;
+  await g.h.advance(s.fuseEndsAt - g.h.now() - 300);
+  const pending = g.answer(answerer, g.goodWord());
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(g.h.state().checking, true);
+  await g.h.advance(1_500); // la mèche est finie, la vérification continue
+  assert.equal(explodeEvents(g.h).length, 0, "pas d'explosion tant que le verdict n'est pas connu");
+  release({ valid: true });
+  const res = await pending;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(res.accepted, true, "la réponse envoyée à temps compte");
+  const booms = explodeEvents(g.h);
+  assert.equal(booms.length, 1);
+  assert.notEqual(booms[0].playerId, answerer, "la bombe a quitté celui qui a répondu à temps");
+  assert.equal(g.h.state().holderId, null);
+});
+
+test("réponse reçue juste avant la fin mais refusée : explosion sur celui qui a répondu", async () => {
+  let release;
+  const g = await liveGame({ humans: 2, validate: () => new Promise(resolve => { release = resolve; }) });
+  const s = g.h.state();
+  await g.h.advance(s.fuseEndsAt - g.h.now() - 200);
+  const pending = g.answer(s.holderId, g.goodWord());
+  await g.h.advance(800);
+  release({ valid: false, reason: "test" });
+  const res = await pending;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(res.accepted, false);
+  const booms = explodeEvents(g.h);
+  assert.equal(booms.length, 1);
+  assert.equal(booms[0].playerId, s.holderId);
+});
+
+test("vérification qui ne répond jamais : explosion forcée après le délai de grâce, une seule", async () => {
+  const g = await liveGame({ humans: 2, validate: () => new Promise(() => {}) });
+  const s = g.h.state();
+  await g.h.advance(s.fuseEndsAt - g.h.now() - 100);
+  const pending = g.answer(s.holderId, g.goodWord());
+  await g.h.advance(100 + 6_999);
+  assert.equal(explodeEvents(g.h).length, 0);
+  await g.h.advance(1);
+  assert.equal(explodeEvents(g.h).length, 1);
+  assert.equal(explodeEvents(g.h)[0].playerId, s.holderId);
+  void pending;
+});
+
+test("transmission : jamais rendue à celui qui répond quand les autres sont momentanément déconnectés", async () => {
+  const g = await liveGame({ humans: 3 });
+  const holder = g.h.state().holderId;
+  for (const p of g.people.filter(p => p.id !== holder)) p.socket.emit("disconnect");
+  const res = await g.answer(holder, g.goodWord());
+  assert.equal(res.accepted, true);
+  const s = g.h.state();
+  assert.notEqual(s.holderId, holder, "la bombe va à un autre survivant (règle : vivant même déconnecté)");
+  assert.equal(s.players.find(p => p.id === s.holderId).eliminated, false);
+});
+
+test("transmission : un joueur qui part pendant la pause d'explosion ne reçoit jamais la bombe", async () => {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const g = await liveGame({ humans: 4, lives: 2 });
+    const s = g.h.state();
+    const order = s.players.map(p => p.id);
+    const victim = s.holderId;
+    const expectedNext = order[(order.indexOf(victim) + 1) % order.length];
+    await g.h.advance(s.fuseEndsAt - g.h.now() + 10);
+    assert.equal(g.h.state().lastEvent.type, "explode");
+    // Le joueur qui devait recevoir la prochaine bombe s'en va pendant la pause.
+    const leaving = g.person(expectedNext);
+    await leaving.socket.call("bomb:leave", { code: g.code, playerId: expectedNext });
+    await g.h.advance(3_300);
+    const next = g.h.state();
+    assert.equal(next.lastEvent.type, "bomb");
+    assert.notEqual(next.holderId, expectedNext);
+    assert.equal(next.players.find(p => p.id === next.holderId).eliminated, false);
+    return;
+  }
+});
+
+test("transmission : le porteur qui quitte n'est plus affiché porteur, la bombe repart chez un présent", async () => {
+  const g = await liveGame({ humans: 3 });
+  const holder = g.h.state().holderId;
+  await g.person(holder).socket.call("bomb:leave", { code: g.code, playerId: holder });
+  let s = g.h.state();
+  assert.equal(s.holderId, null, "plus de porteur dès le départ");
+  assert.equal(s.fuseEndsAt, 0);
+  await g.h.advance(900);
+  s = g.h.state();
+  assert.equal(s.lastEvent.type, "bomb");
+  assert.notEqual(s.holderId, holder);
+  assert.equal(s.players.find(p => p.id === s.holderId).eliminated, false);
+});
+
+test("deux derniers : le vainqueur qui quitte pendant la pause finale reste le vainqueur", async () => {
+  const g = await liveGame({ humans: 2, lives: 1 });
+  const s = g.h.state();
+  const winner = s.players.find(p => p.id !== s.holderId).id;
+  await g.h.advance(s.fuseEndsAt - g.h.now() + 10);
+  assert.equal(g.h.state().lastEvent.type, "explode");
+  await g.person(winner).socket.call("bomb:leave", { code: g.code, playerId: winner });
+  await g.h.advance(3_300);
+  // Le salon peut avoir été fermé (plus d'humain) : on lit le dernier état diffusé.
+  const end = g.h.state();
+  assert.equal(end.phase, "finished");
+  assert.equal(end.winnerId, winner);
+});
+
+test("bots : une réponse refusée est retentée, comme pour un humain", async () => {
+  const BOT_MAX_THINK_MS = 2_200 + 5_500 + 12_000; // délai maximal d'un bot (voir scheduleBot)
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    const calls = [];
+    let g;
+    g = await liveGame({ humans: 1, bots: 1, fuse: 30, validate: async ({ category, letter, answer }) => {
+      calls.push(g.h.now());
+      const known = wordsFor(category, letter).some(word => word.toLowerCase() === answer.toLowerCase());
+      return { valid: known && calls.length > 1 }; // 1re réponse du bot refusée
+    } });
+    const s = g.h.state();
+    if (s.players.find(p => p.id === s.holderId)?.name === "P0") continue; // on veut le bot en premier porteur
+    await g.h.advance(s.fuseEndsAt - g.h.now() + 10);
+    assert.ok(calls.length >= 1, "le bot a répondu");
+    const refusedAt = calls[0];
+    const fuseEnd = s.fuseEndsAt;
+    if (calls.length >= 2) {
+      assert.ok(g.h.broadcasts().some(b => b.data?.lastEvent?.type === "pass" && b.data.lastEvent.playerId === s.holderId), "2e réponse acceptée : la bombe passe");
+    } else {
+      assert.ok(fuseEnd - refusedAt < BOT_MAX_THINK_MS, "sans 2e essai, seulement si la mèche finissait avant son délai de réflexion");
+    }
+    return;
+  }
+  assert.fail("le bot n'a jamais tenu la première bombe");
+});
+
+test("client : heure serveur lissée (meilleur échantillon), événements distingués par type et bombe", () => {
+  const client = require("node:fs").readFileSync(require("node:path").join(__dirname, "bombe.js"), "utf8");
+  assert.match(client, /function syncClock\(serverNow\)/);
+  assert.match(client, /sample > clockOffset/);
+  assert.match(client, /syncClock\(next\.serverNow\);/);
+  assert.match(client, /const eventKey = event \? `\$\{event\.type\}:\$\{event\.bombId \|\| 0\}:\$\{event\.at\}` : "";/);
+});
+
+test("client : deux joueurs aux latences différentes voient le même temps restant", () => {
+  const vm = require("node:vm");
+  const client = require("node:fs").readFileSync(require("node:path").join(__dirname, "bombe.js"), "utf8");
+  const start = client.indexOf("  let clockOffset = 0;");
+  const end = client.indexOf("  function fuseFraction()");
+  const code = client.slice(start, end);
+  function player(localSkewMs, latencies) {
+    let local = 0;
+    const ctx = { Date: { now: () => local + localSkewMs }, Number, Math };
+    vm.runInNewContext(code + ";this.sync = syncClock; this.offset = () => clockOffset;", ctx);
+    let server = 1_000_000;
+    for (const latency of latencies) {
+      // Message émis à « server », reçu « latency » ms plus tard.
+      local = server + latency;
+      ctx.sync(server);
+      server += 500;
+    }
+    local = server; // instant de lecture commun
+    return { remaining: fuseEndsAt => fuseEndsAt - (ctx.Date.now() + ctx.offset()) };
+  }
+  const fuseEndsAt = 1_020_000;
+  const fast = player(-3_000, [20, 25, 18, 30, 22]);
+  const slow = player(7_000, [40, 900, 35, 45, 1_200]); // horloge décalée, dernier message très lent
+  const a = fast.remaining(fuseEndsAt);
+  const b = slow.remaining(fuseEndsAt);
+  assert.ok(Math.abs(a - b) <= 40, `écart ${Math.abs(a - b)} ms`);
 });

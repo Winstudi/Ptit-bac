@@ -438,6 +438,23 @@
   const TIMER_RADIUS = 23;                       // en unités du SVG central
   const TIMER_LENGTH = 2 * Math.PI * TIMER_RADIUS;
   let clockOffset = 0;                           // heure serveur - heure locale
+  let clockSampleAt = 0;
+
+  /*
+   * Heure serveur : chaque message donne « serverNow - Date.now() », sous-estimé
+   * du temps de trajet du message. On garde le meilleur échantillon (le plus
+   * grand) sur une minute, pour que tous les joueurs voient le même temps
+   * restant et qu'un message lent ne fasse pas sauter l'anneau.
+   */
+  function syncClock(serverNow) {
+    const sample = Number(serverNow) - Date.now();
+    if (!Number.isFinite(sample)) return;
+    const stale = Date.now() - clockSampleAt > 60_000;
+    if (!clockSampleAt || stale || sample > clockOffset || Math.abs(sample - clockOffset) > 5_000) {
+      clockOffset = sample;
+      clockSampleAt = Date.now();
+    }
+  }
   let timerFrame = 0;
 
   function fuseFraction() {
@@ -903,11 +920,14 @@
     if (!next || next.code !== me.code) return;
     const previous = state;
     state = next;
-    if (Number.isFinite(Number(next.serverNow))) clockOffset = Number(next.serverNow) - Date.now();
+    syncClock(next.serverNow);
     const event = next.lastEvent;
+    // Un événement = type + bombe + heure (une passe et une explosion peuvent
+    // tomber à la même milliseconde).
+    const eventKey = event ? `${event.type}:${event.bombId || 0}:${event.at}` : "";
 
-    if (event && event.at !== lastEventAt) {
-      lastEventAt = event.at;
+    if (event && eventKey !== lastEventAt) {
+      lastEventAt = eventKey;
       if (event.type === "pass") {
         sounds.pass();
         if (event.playerId === me.playerId) draft = "";
