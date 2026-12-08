@@ -22,7 +22,7 @@ const {
 const { createRematchManager } = require("./rematch-v1.js");
 const validationEngine = require("./validation-engine-v26.cjs");
 const validationCacheStore = require("./validation-cache-v25.cjs");
-const { lexiconDecision } = require("./answer-lexicon.cjs");
+const { lexiconDecision, CATEGORY_LISTS: LEXICON_LISTS } = require("./answer-lexicon.cjs");
 const { createBombMode } = require("./bomb-mode.js");
 const publicBotEngine = require("./public-bot-engine-v1.cjs");
 const {
@@ -3355,7 +3355,9 @@ function normalizeInitialLetter(value) {
 }
 
 function localBotAnswer(category, letter, usedAnswers = new Set()) {
-  const pool = BOT_ANSWER_BANK[category] || [];
+  // Réserve locale (sans IA) : banque des bots + lexique déjà utilisé par les
+  // bots du mode Bombe, pour que plusieurs bots trouvent une réponse.
+  const pool = [...(BOT_ANSWER_BANK[category] || []), ...(LEXICON_LISTS[category] || [])];
   const wanted = normalizeInitialLetter(letter);
   const choices = pool.filter(answer => normalizeInitialLetter(answer) === wanted && !usedAnswers.has(normalizeAnswer(answer)));
   if (!choices.length) return "";
@@ -4981,33 +4983,32 @@ io.on("connection", socket => {
     "Louna", "Mathis", "Chloé", "Enzo", "Léna", "Gabriel", "Maya", "Nathan", "Eva", "Théo",
     "Sarah", "Axel", "Romane", "Maxime", "Clara", "Arthur", "Manon", "Léo", "Yasmine", "Tiago"
   ];
-  const TEST_PLAYER_AVATARS = [
-    "🧠", "🐱", "🐼", "🦊", "🐸", "🐙", "🐧", "🐯", "🦁", "🐵",
-    "👾", "🎮", "⚡", "🌙", "⭐", "🍓", "🍉", "🍕", "🚀", "🎧",
-    "⚽", "🏀", "🎨", "🔥", "🌈", "💎", "🦋", "🐺", "🐨", "🐰"
-  ];
-
   function randomTestPlayerIdentity(room) {
     const usedNames = new Set(room.players.map(p => normalizeAnswer(p.name)));
     const availableNames = TEST_PLAYER_NAMES.filter(name => !usedNames.has(normalizeAnswer(name)));
     const namePool = availableNames.length ? availableNames : TEST_PLAYER_NAMES;
     const name = namePool[Math.floor(Math.random() * namePool.length)];
 
-    const usedAvatars = new Set(room.players.map(p => String(p.avatar || "")));
-    const availableAvatars = TEST_PLAYER_AVATARS.filter(avatar => !usedAvatars.has(avatar));
-    const avatarPool = availableAvatars.length ? availableAvatars : TEST_PLAYER_AVATARS;
-    const avatar = avatarPool[Math.floor(Math.random() * avatarPool.length)];
+    // Avatar du catalogue, choisi comme pour les bots de recherche publique.
+    const avatar = publicBotEngine.pickIdentity(room.players).avatar;
     return { name, avatar };
   }
 
-  socket.on("room:addBot", payload => {
+  // « + Ajouter un bot » (salon privé, hôte uniquement). Accusé de réception
+  // facultatif : les anciens appels sans rappel reçoivent un toast.
+  socket.on("room:addBot", (payload, cb) => {
+    const reply = typeof cb === "function"
+      ? cb
+      : res => { if (!res.ok && res.error) socket.emit("toast", res.error); };
     const { room, player } = requireMember(socket, payload);
-    if (!room || !player?.isHost || room.phase !== "lobby" || room.economyStartPending) return;
+    if (!room || !player) return reply({ ok:false, error:"Salon introuvable." });
+    if (!player.isHost) return reply({ ok:false, error:"Seul l’hôte peut ajouter un bot." });
+    if (room.phase !== "lobby" || room.economyStartPending) return reply({ ok:false, error:"La partie a déjà commencé." });
     if (room.mode !== "private") {
-      return socket.emit("toast", "Les bots de test sont disponibles uniquement en salon privé.");
+      return reply({ ok:false, error:"Les bots de test sont disponibles uniquement en salon privé." });
     }
 
-    if (room.players.length >= 6) { return socket.emit("toast", "Le salon est complet (6 joueurs maximum)."); }
+    if (room.players.length >= 6) return reply({ ok:false, error:"Le salon est complet (6 joueurs maximum)." });
 
     const identity = randomTestPlayerIdentity(room);
     const bot = {
@@ -5029,6 +5030,7 @@ io.on("connection", socket => {
 
     room.players.push(bot);
     emitRoom(room);
+    reply({ ok:true, botId:bot.id });
   });
 
   socket.on("game:start", payload => {

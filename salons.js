@@ -1478,6 +1478,10 @@
       ready: user?.lobbyReady === true,
       canStart,
       startHint,
+      // Même bouton que le salon privé Bombe (composant commun), hôte uniquement.
+      extraActions: isHost
+        ? `<button class="plv4-addbot" data-add-bot="0" type="button" ${state.players.length >= LOBBY_MAX_PLAYERS ? 'disabled aria-label="Salon complet"' : ""}>+ Ajouter un bot</button>`
+        : "",
       extraHtml: playerProfileModal(state)
     };
   }
@@ -1987,9 +1991,16 @@
 
     document.querySelectorAll("[data-add-bot]").forEach(btn => {
       btn.addEventListener("click", () => {
-        if (!user?.isHost) return;
+        if (!user?.isHost || btn.disabled) return;
         if (state.players.length >= LOBBY_MAX_PLAYERS) return toast("Salon complet.");
-        socket.emit("room:addBot", { code: state.code, playerId: session.playerId });
+        btn.disabled = true;
+        socket.timeout(8000).emit("room:addBot", { code: state.code, playerId: session.playerId }, (err, res) => {
+          // Succès : le salon est redessiné par room:state (bot visible chez tous).
+          if (err || !res?.ok) {
+            if (btn.isConnected) btn.disabled = false;
+            toast(res?.error || "Bot non ajouté. Réessaie.");
+          }
+        });
       });
     });
 
