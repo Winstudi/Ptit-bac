@@ -1,4 +1,4 @@
-const CLIENT_BUILD = "1.60.0";
+const CLIENT_BUILD = "1.61.0";
 const socket = io({ auth: callback => callback({ sessionToken:localStorage.getItem("ptitbac_account_session") || "" }) });
 const app = document.getElementById("app");
 const toastEl = document.getElementById("toast");
