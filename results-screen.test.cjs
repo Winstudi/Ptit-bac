@@ -27,7 +27,7 @@ function extract(source, name) {
   throw new Error(`${name} non terminée`);
 }
 const helpers = vm.runInNewContext(
-  `${extract(screen, "statusOf")}\n${extract(screen, "winnerNames")}\n${extract(screen, "standings")}\n({ statusOf, winnerNames, standings })`
+  `${extract(screen, "statusOf")}\n${extract(screen, "winnerNames")}\n({ statusOf, winnerNames })`
 );
 
 test("la présentation suit la maquette validée", () => {
@@ -37,7 +37,7 @@ test("la présentation suit la maquette validée", () => {
   assert.match(screen, /Lettre de la manche/);
   assert.match(screen, /Signaler une correction/);
   assert.match(screen, /<span class="lw2-mode">CLASSIQUE<\/span>/);
-  for (const id of ["resExit", "resPosition", "resSwipe", "resPrev", "resNext", "resReport", "resRankingOpen"]) {
+  for (const id of ["resExit", "resPosition", "resSwipe", "resPrev", "resNext", "resReport"]) {
     assert.match(screen, new RegExp(`id="${id}"`), `#${id} manquant`);
   }
 });
@@ -54,25 +54,29 @@ test("les cinq statuts gardent leur barème : seule une réponse valide rapporte
   assert.equal(statusOf({ answer: "Brioche", status: "autre" }), "invalid");
 });
 
-test("égalités : noms des gagnants et rangs partagés", () => {
-  const { winnerNames, standings } = helpers;
+test("égalités : noms des gagnants", () => {
+  const { winnerNames } = helpers;
   assert.equal(winnerNames([{ name: "Ju" }]), "Ju");
   assert.equal(winnerNames([{ name: "Ju" }, { name: "Chloé" }]), "Ju & Chloé");
-  assert.equal(winnerNames([{ name: "Ju" }, { name: "Chloé" }, { name: "A" }, { name: "B" }]), "Ju, Chloé et 2 autres");
+  assert.equal(winnerNames([{ name: "Ju" }, { name: "Chloé" }, { name: "A" }, { name: "B" }]), "Ju, Chloé +2");
   assert.equal(winnerNames([{ name: "Jean-Christophe-du-91" }]), "Jean-Christop…");
-  const rows = standings(
-    [{ id: "a", name: "A", score: 5 }, { id: "b", name: "B", score: 8 }, { id: "c", name: "C", score: 5 }],
-    { a: 1, b: 2 }
-  );
-  assert.deepEqual(Array.from(rows, r => [r.player.id, r.rank, r.total, r.gained]), [["b", 1, 8, 2], ["a", 2, 5, 1], ["c", 2, 5, 0]]);
   assert.match(screen, /Personne n’a marqué/);
 });
 
-test("le classement est propre à chaque joueur et n'envoie rien au serveur", () => {
-  const setRanking = screen.slice(screen.indexOf("const setRanking"), screen.indexOf("};", screen.indexOf("const setRanking")));
-  assert.match(setRanking, /rankingOpen=open/);
-  assert.doesNotMatch(setRanking, /socket/);
-  assert.match(screen, /Revenir aux réponses/);
+test("plus de classement intermédiaire sur cet écran", () => {
+  assert.doesNotMatch(screen, /rankingOpen|resRanking|Afficher le classement|Revenir aux réponses|standings/);
+  assert.doesNotMatch(css, /rs2-ranking|rs2-rank/);
+  // Le classement de fin de partie reste en place.
+  assert.match(partie, /\/\* ==== final-screen-v1\.js ==== \*\//);
+});
+
+test("aucun défilement vertical : écran à hauteur fixe, lignes adaptées à la place", () => {
+  assert.doesNotMatch(screen, /flow-content/, "la zone qui défile des écrans de partie n'est plus utilisée");
+  assert.match(css, /container:\s*rs2screen\s*\/\s*size/);
+  assert.match(css, /container:\s*rs2rows\s*\/\s*size/);
+  assert.match(css, /container:\s*rs2row\s*\/\s*size/);
+  for (let n = 2; n <= 8; n++) assert.match(css, new RegExp(`\\.rs2-rows\\.n-${n} \\{ --cols: 2;`), `deux colonnes pour ${n} joueurs`);
+  assert.match(screen, /rs2-rows n-'\+Math\.min\(players\.length,8\)/);
 });
 
 test("passage à la manche suivante et signalement inchangés", () => {
@@ -81,6 +85,8 @@ test("passage à la manche suivante et signalement inchangés", () => {
   assert.match(screen, /next\.isConnected/);
   assert.match(screen, /Résultats finaux/);
   assert.match(screen, /En attente de l’hôte pour continuer/);
+  // Un seul bouton de progression, pleine largeur.
+  assert.match(screen, /<div class="rs2-actions"><button type="button" id="resContinue" class="rs2-continue">'\+\(last\?'Résultats finaux':'Prochaine manche'\)\+' →<\/button><\/div>/);
   assert.match(screen, /socket\.emit\("answer:report",\{code:state\.code,playerId,roundIndex:round,category\}/);
   assert.match(screen, /gameExitModal\(state,user,"asv1-exit"\)/);
 });

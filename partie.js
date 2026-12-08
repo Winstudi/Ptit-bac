@@ -2505,11 +2505,12 @@ window.renderRoundWaiting=renderWaitingV1;try{renderRoundWaiting=renderWaitingV1
 "use strict";
 
 // Résultats de la manche (mode Classique).
-// Tout ce que le joueur consulte ici reste sur son appareil : catégorie
-// affichée (selected) et panneau de classement (rankingOpen). Seul le bouton
-// « Prochaine manche » agit sur toute la partie (game:nextRound, règles du
-// serveur inchangées : l'hôte en salon privé, tout joueur en partie rapide).
-let viewKey = "", selected = 0, rankingOpen = false;
+// La catégorie affichée (selected) reste propre à chaque joueur. Seul le
+// bouton « Prochaine manche » agit sur toute la partie (game:nextRound, règles
+// du serveur inchangées : l'hôte en salon privé, tout joueur en partie rapide).
+// L'écran tient dans la hauteur du téléphone, sans défilement : voir
+// results-screen-v2.css (tailles calculées sur la hauteur disponible).
+let viewKey = "", selected = 0;
 const reports = new Map();
 
 const STATUS = Object.freeze({
@@ -2544,33 +2545,19 @@ function statusOf(r) {
  return ["valid","duplicate","unverified"].includes(r.status) ? r.status : "invalid";
 }
 
-// « Ju », « Ju & Chloé », « Ju, Chloé et 2 autres »
+// « Ju », « Ju & Chloé », « Ju, Chloé +2 » (les avatars montrent tous les gagnants)
 function winnerNames(list) {
  const names = list.map(p => {
    const name = String(p.name || "Joueur");
    return name.length > 14 ? name.slice(0, 13).trimEnd() + "…" : name;
  });
  if (names.length <= 2) return names.join(" & ");
- const rest = names.length - 2;
- return names.slice(0, 2).join(", ") + " et " + rest + " autre" + (rest > 1 ? "s" : "");
-}
-
-// Classement cumulé : les joueurs à égalité partagent le même rang (1, 1, 3…).
-function standings(players, scores) {
- const sorted = [...players].sort((a, b) =>
-   Number(b.score || 0) - Number(a.score || 0) || String(a.name || "").localeCompare(String(b.name || ""), "fr"));
- let rank = 0, previous = null;
- return sorted.map((p, index) => {
-   const total = Number(p.score || 0);
-   if (total !== previous) { rank = index + 1; previous = total; }
-   return { player:p, rank, total, gained:Number(scores[p.id] || 0) };
- });
+ return names.slice(0, 2).join(", ") + " +" + (names.length - 2);
 }
 
 const ICONS = {
  clipboard:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4.5h6v2.5H9zM8.5 12.5l2.2 2.2 4.8-4.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
  flag:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4M5 4.5c4-2.2 7 2.2 11 0 1.1-.6 2-.8 3-.8v9.6c-1 0-1.9.2-3 .8-4 2.2-7-2.2-11 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>',
- podium:'<svg viewBox="0 0 32 24" aria-hidden="true"><path d="M11 22V7h10v15M2 22V12h9M21 22v-8h9v8M1 22h30" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/><path d="M15 11.5 16.4 10v6M5.5 16h2.5l-2.5 3h2.5M24 17h2.2l-1.2 1.2c1.5.1 1.5 2.4 0 2.4H24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
  star:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.8 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 16.8l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" fill="currentColor"/></svg>',
  laurel:'<svg viewBox="0 0 40 80" aria-hidden="true"><path d="M30 76C14 62 10 40 18 6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><g fill="currentColor"><ellipse cx="11" cy="64" rx="8" ry="4" transform="rotate(35 11 64)"/><ellipse cx="8" cy="50" rx="8" ry="4" transform="rotate(15 8 50)"/><ellipse cx="8" cy="36" rx="8" ry="4" transform="rotate(-5 8 36)"/><ellipse cx="11" cy="22" rx="7" ry="3.6" transform="rotate(-25 11 22)"/><ellipse cx="25" cy="58" rx="7" ry="3.4" transform="rotate(-50 25 58)"/><ellipse cx="22" cy="44" rx="7" ry="3.4" transform="rotate(-65 22 44)"/></g></svg>'
 };
@@ -2582,7 +2569,7 @@ function render(){
  const round=Number(results.roundIndex??state.roundIndex??0);
  const totalRounds=Number(state.rounds||1);
  const key=JSON.stringify([state.code,state.gameSessionId,round]);
- if(key!==viewKey){viewKey=key;selected=0;rankingOpen=false;reports.clear();}
+ if(key!==viewKey){viewKey=key;selected=0;reports.clear();}
  selected=Math.min(selected,Math.max(0,categories.length-1));
  const category=categories[selected], players=state.players||[], scores=state.lastRoundScores||{};
  const best=Math.max(0,...players.map(p=>Number(scores[p.id]||0)));
@@ -2604,50 +2591,29 @@ function render(){
    const info=STATUS[status];
    const reason=status==="invalid"?(r.correction||"Réponse refusée"):status==="duplicate"?(r.correction||"Réponse partagée"):status==="unverified"?(r.correction||"Non vérifiée — aucun point"):"";
    const isMe=p.id===session.playerId;
-   return '<article class="rs2-row is-'+status+(isMe?' is-me':'')+'">'+
+   return '<article class="rs2-row is-'+status+(isMe?' is-me':'')+'"><div class="rs2-row-in">'+
      '<span class="rs2-row-avatar">'+avatar(p)+(winnerIds.has(p.id)?'<i class="rs2-crown" aria-label="Gagnant de la manche">♛</i>':'')+'</span>'+
      '<div class="rs2-row-name"><strong>'+esc(p.name||"Joueur")+'</strong>'+(isMe?'<small>Toi</small>':'')+'</div>'+
      '<div class="rs2-row-answer"><strong>'+esc(status==="empty"?"Sans réponse":r.answer)+'</strong>'+(reason?'<small>'+esc(reason)+'</small>':'')+'</div>'+
      '<b class="rs2-status" role="img" aria-label="'+info.label+'">'+info.symbol+'</b>'+
-     '<span class="rs2-points">'+info.points+'</span>'+
-   '</article>';
+     '<span class="rs2-points">'+info.points.replace(" pt",'<small> pt</small>')+'</span>'+
+   '</div></article>';
  }).join("");
 
  const winnerBlock = winners.length
    ? '<div class="rs2-winner-copy"><small>'+(winners.length>1?"Égalité sur la manche !":"Vainqueur de la manche")+'</small>'+
        '<strong><i class="rs2-laurel is-left">'+ICONS.laurel+'</i><span>'+esc(winnerNames(winners))+'</span><i class="rs2-laurel is-right">'+ICONS.laurel+'</i></strong>'+
-       '<span class="rs2-winner-avatars">'+winners.slice(0,4).map(p=>'<span>'+avatar(p)+'</span>').join("")+'</span></div>'+
-     '<b class="rs2-points-badge">+'+best+' pt'+(best>1?"s":"")+'<i>'+ICONS.star+'</i></b>'
-   : '<div class="rs2-winner-copy"><small>Résultat de la manche</small><strong><span>Personne n’a marqué</span></strong></div>'+
-     '<b class="rs2-points-badge is-zero">0 pt</b>';
+       '<span class="rs2-winner-meta"><span class="rs2-winner-avatars">'+winners.slice(0,4).map(p=>'<span>'+avatar(p)+'</span>').join("")+'</span>'+
+       '<b class="rs2-points-badge">+'+best+' pt'+(best>1?"s":"")+'<i>'+ICONS.star+'</i></b></span></div>'
+   : '<div class="rs2-winner-copy"><small>Résultat de la manche</small><strong><span>Personne n’a marqué</span></strong>'+
+     '<span class="rs2-winner-meta"><b class="rs2-points-badge is-zero">0 pt</b></span></div>';
 
- const ranking = rankingOpen
-   ? '<section class="rs2-ranking" id="resRanking" role="dialog" aria-modal="true" aria-labelledby="resRankingTitle">'+
-       '<div class="rs2-ranking-card">'+
-       '<header><span class="rs2-ranking-icon">'+ICONS.podium+'</span><div><h2 id="resRankingTitle">Classement</h2><small>Après la manche '+(round+1)+'/'+totalRounds+'</small></div></header>'+
-       '<ol class="rs2-ranking-list">'+standings(players,scores).map(s=>
-         '<li class="rs2-rank-row rank-'+Math.min(s.rank,4)+(s.player.id===session.playerId?' is-me':'')+'">'+
-           '<b class="rs2-rank">'+s.rank+'</b>'+
-           '<span class="rs2-row-avatar">'+avatar(s.player)+'</span>'+
-           '<div class="rs2-row-name"><strong>'+esc(s.player.name||"Joueur")+'</strong>'+(s.player.id===session.playerId?'<small>Toi</small>':'')+'</div>'+
-           '<span class="rs2-rank-gain">+'+s.gained+'</span>'+
-           '<strong class="rs2-rank-total">'+s.total+' pt'+(s.total>1?"s":"")+'</strong>'+
-         '</li>').join("")+'</ol>'+
-       '<button type="button" class="rs2-ranking-close" id="resRankingClose">Revenir aux réponses</button>'+
-       '</div></section>'
-   : "";
-
+ // Dernière manche : même bouton, il mène aux résultats finaux (game:nextRound).
  const actions = canAdvance
-   ? '<div class="rs2-actions is-split">'+
-       '<button type="button" class="rs2-ranking-btn" id="resRankingOpen" aria-label="Afficher le classement">'+ICONS.podium+'<span>Classement</span></button>'+
-       '<button type="button" id="resContinue" class="rs2-continue">'+(last?'Résultats finaux':'Prochaine manche')+' →</button>'+
-     '</div>'
-   : '<div class="rs2-actions">'+
-       '<p class="rs2-wait">En attente de l’hôte pour continuer</p>'+
-       '<button type="button" class="rs2-ranking-btn is-main" id="resRankingOpen">'+ICONS.podium+'<span>Afficher le classement →</span></button>'+
-     '</div>';
+   ? '<div class="rs2-actions"><button type="button" id="resContinue" class="rs2-continue">'+(last?'Résultats finaux':'Prochaine manche')+' →</button></div>'
+   : '<div class="rs2-actions"><p class="rs2-wait" role="status">En attente de l’hôte pour continuer'+(last?' vers les résultats finaux':'')+'…</p></div>';
 
- setScreen('<main class="ssv1-screen results-screen rs2'+(rankingOpen?' has-ranking':'')+'">'+
+ setScreen('<main class="ssv1-screen results-screen rs2">'+
   '<div class="rs2-backdrop" aria-hidden="true"></div>'+
   '<div class="lw2-decor rs2-decor" aria-hidden="true"><span class="lw2-halo is-violet"></span><span class="lw2-halo is-magenta"></span><span class="lw2-tile is-a">A</span><span class="lw2-tile is-b">B</span><span class="lw2-tile is-c">C</span><span class="lw2-sparkles"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div>'+
   '<header class="rs2-header">'+
@@ -2655,10 +2621,12 @@ function render(){
     '<div class="rs2-brand"><img src="/ptitbac.logo.png" alt="P’tit Bac" width="62" height="52"><span class="lw2-mode">CLASSIQUE</span></div>'+
     '<div class="rs2-side"><span class="rs2-wallet" aria-label="Pièces"><img src="/coin.png" alt=""><strong>'+esc(coins())+'</strong></span><span class="rs2-round">Manche '+(round+1)+'/'+totalRounds+'</span></div>'+
   '</header>'+
-  '<div class="flow-content rs2-scroll" tabindex="-1">'+
-   '<h1 class="rs2-title">Résultats de la manche</h1>'+
-   '<section class="rs2-winner'+(winners.length?'':' is-empty')+'"><img class="rs2-trophy" src="/scoreboard-trophy.png" alt="">'+winnerBlock+'</section>'+
-   '<div class="rs2-letter"><span>Lettre de la manche</span><b>'+esc(letter)+'</b></div>'+
+  '<div class="rs2-body">'+
+   '<h1 class="rs2-title"><span>Résultats de la manche</span></h1>'+
+   '<div class="rs2-summary">'+
+    '<section class="rs2-winner'+(winners.length?'':' is-empty')+'"><img class="rs2-trophy" src="/scoreboard-trophy.png" alt="">'+winnerBlock+'</section>'+
+    '<div class="rs2-letter"><span>Lettre de la manche</span><b>'+esc(letter)+'</b></div>'+
+   '</div>'+
    '<section class="rs2-panel" aria-label="Correction des réponses">'+
     '<div class="rs2-panel-title"><span class="rs2-panel-icon">'+ICONS.clipboard+'</span><h2>Correction des réponses</h2><span id="resPosition">'+(categories.length?selected+1:0)+' / '+categories.length+'</span></div>'+
     '<div class="rs2-nav" id="resSwipe" tabindex="0" aria-label="Choisir une catégorie, glisse ou utilise les flèches">'+
@@ -2667,13 +2635,12 @@ function render(){
      '<button type="button" id="resNext" aria-label="Catégorie suivante" '+(selected>=categories.length-1?'disabled':'')+'>›</button>'+
     '</div>'+
     '<div class="rs2-dots">'+categories.map((c,i)=>'<button type="button" data-res-index="'+i+'" aria-label="'+esc(c)+'" '+(i===selected?'aria-current="true"':'')+'></button>').join("")+'</div>'+
-    '<div class="rs2-rows">'+rows+'</div>'+
+    '<div class="rs2-rows-wrap"><div class="rs2-rows n-'+Math.min(players.length,8)+'">'+rows+'</div></div>'+
     '<button type="button" class="rs2-report" id="resReport" '+(!eligible||reported||pending?'disabled':'')+'>'+ICONS.flag+'<span>'+(reported?'Signalé ✓':pending?'Envoi…':'Signaler une correction')+'</span></button>'+
     '<p class="rs2-legend">'+Object.entries(STATUS).map(([k,v])=>'<span class="is-'+k+'"><b>'+v.symbol+'</b> '+v.label+'</span>').join("")+'</p>'+
    '</section>'+
   '</div>'+
   actions+
-  ranking+
  '</main>');
 
  const navigate=index=>{
@@ -2681,27 +2648,11 @@ function render(){
   render();
   document.getElementById("resSwipe")?.focus({preventScroll:true});
  };
- const setRanking=open=>{
-  rankingOpen=open;
-  render();
-  document.getElementById(open?"resRankingClose":"resRankingOpen")?.focus({preventScroll:true});
- };
  // Fenêtre « quitter » commune aux écrans de partie (déjà stylée et ajustée).
  document.getElementById("resExit").onclick=()=>gameExitModal(state,user,"asv1-exit");
  document.getElementById("resPrev").onclick=()=>navigate(selected-1);
  document.getElementById("resNext").onclick=()=>navigate(selected+1);
  document.querySelectorAll("[data-res-index]").forEach(b=>b.onclick=()=>navigate(Number(b.dataset.resIndex)));
- document.getElementById("resRankingOpen").onclick=()=>setRanking(true);
- const closeRanking=document.getElementById("resRankingClose");
- if(closeRanking){
-  closeRanking.onclick=()=>setRanking(false);
-  const sheet=document.getElementById("resRanking");
-  sheet.addEventListener("click",e=>{if(e.target===sheet)setRanking(false);});
-  sheet.addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();setRanking(false);}});
-  // Panneau modal : il garde le focus même quand l'écran est redessiné
-  // (mise à jour reçue du serveur pendant la consultation).
-  if(!sheet.contains(document.activeElement))closeRanking.focus({preventScroll:true});
- }
  const swipe=document.getElementById("resSwipe");
  let start=null;
  swipe.addEventListener("pointerdown",e=>{if(e.isPrimary!==false)start={x:e.clientX,y:e.clientY};});

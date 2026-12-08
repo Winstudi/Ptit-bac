@@ -1,11 +1,17 @@
 /* =========================================================
    P'tit Bac — Résultats de la manche (mode Classique)
    Rendu : partie.js, section scoreboard-screen-v1.js.
-   Classes gardées pour app.js : .ssv1-screen (écran de partie) et
-   .flow-content (zone qui défile, position conservée entre deux rendus).
+   Classe gardée pour app.js : .ssv1-screen (écran de partie).
    Décor et badge CLASSIQUE partagés avec la roue (.lw2-*).
-   Aucun !important : les règles communes des écrans de partie fixent la
-   hauteur, les marges et le défilement de .flow-content.
+
+   Aucun défilement vertical : l'écran est un conteneur de taille
+   (container « rs2screen ») et chaque bloc fixe (en-tête, titre, gagnant,
+   lettre, catégorie, bouton) prend une hauteur calculée sur la hauteur
+   disponible (unités cqh, bornées par clamp). Les lignes des joueurs se
+   partagent la place restante ; chaque ligne est elle-même un conteneur
+   (« rs2row ») qui adapte sa présentation à la place qu'elle reçoit.
+   Quand une colonne ne suffit plus, les joueurs passent sur deux colonnes.
+   Aucun !important.
    ========================================================= */
 
 main.ssv1-screen.rs2 {
@@ -16,9 +22,11 @@ main.ssv1-screen.rs2 {
   --rs-green: #35e08a;
   --rs-red: #ff5470;
   --rs-violet: #c46bff;
+  --gap: clamp(4px, 1.1cqh, 12px);
   position: relative;
   isolation: isolate;
-  gap: 8px;
+  container: rs2screen / size;
+  gap: var(--gap);
   color: #fff;
   font-family: "Fredoka", "DM Sans", system-ui, sans-serif;
 }
@@ -27,7 +35,7 @@ main.rs2 *,
 main.rs2 *::before,
 main.rs2 *::after { box-sizing: border-box; }
 
-main.rs2 > :not(.rs2-scroll) { flex-shrink: 0; }
+main.rs2 > :not(.rs2-body) { flex-shrink: 0; }
 
 body:has(main.rs2) .economy-hud { display: none; }
 
@@ -48,9 +56,10 @@ main.rs2 .lw2-tile.is-a { left: calc(200 * var(--u)); top: calc(70 * var(--u)); 
 main.rs2 .lw2-tile.is-b { left: calc(140 * var(--u)); right: auto; top: calc(140 * var(--u)); }
 main.rs2 .lw2-tile.is-c { left: auto; right: calc(250 * var(--u)); top: calc(60 * var(--u)); }
 
-/* ---------- En-tête ---------- */
+/* ---------- En-tête (hauteur liée à l'écran) ---------- */
 
 .rs2-header {
+  --hh: clamp(36px, 7cqh, 60px);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: start;
@@ -68,8 +77,10 @@ main.rs2 .lw2-tile.is-c { left: auto; right: calc(250 * var(--u)); top: calc(60 
 
 .rs2-back {
   justify-self: start;
-  width: 52px;
-  height: 44px;
+  width: calc(var(--hh) * 1.1);
+  max-width: 52px;
+  height: clamp(40px, var(--hh), 44px);
+  min-width: 44px;
   margin: 0;
   padding: 0;
   display: grid;
@@ -79,8 +90,8 @@ main.rs2 .lw2-tile.is-c { left: auto; right: calc(250 * var(--u)); top: calc(60 
 }
 
 .rs2-back img {
-  width: 30px;
-  height: 28px;
+  width: 28px;
+  height: 26px;
   object-fit: contain;
   filter: drop-shadow(0 0 6px rgba(200, 120, 255, .6));
 }
@@ -96,69 +107,77 @@ main.rs2 .lw2-tile.is-c { left: auto; right: calc(250 * var(--u)); top: calc(60 
 
 .rs2-brand img {
   display: block;
-  width: clamp(72px, calc(190 * var(--u)), 100px);
-  height: auto;
+  width: auto;
+  height: var(--hh);
   filter: drop-shadow(0 0 10px rgba(190, 90, 255, .6));
 }
 
-.rs2-brand .lw2-mode { margin-top: -6px; }
+.rs2-brand .lw2-mode { margin-top: -9px; }
 
 .rs2-side {
   justify-self: end;
   display: grid;
   justify-items: end;
-  gap: 6px;
+  gap: 3px;
 }
 
 .rs2-wallet {
   display: flex;
   align-items: center;
-  gap: 6px;
-  height: 40px;
-  padding: 0 14px 0 8px;
+  gap: 5px;
+  height: clamp(30px, 5.4cqh, 40px);
+  padding: 0 12px 0 7px;
   border-radius: 999px;
 }
 
-.rs2-wallet img { width: 24px; height: 24px; object-fit: contain; }
+.rs2-wallet img { width: 22px; height: 22px; object-fit: contain; }
 
 .rs2-wallet strong {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 .rs2-round {
-  padding: 5px 12px;
+  padding: 1px 10px;
   border-radius: 999px;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }
 
-/* ---------- Zone qui défile ---------- */
+/* ---------- Corps : toujours dans la hauteur visible ---------- */
 
-main.rs2 .rs2-scroll {
+main.rs2 .rs2-body {
+  flex: 1 1 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 4px 2px 10px;
-  scrollbar-width: none;
+  justify-content: center;
+  gap: var(--gap);
+  overflow: hidden;
 }
 
-main.rs2 .rs2-scroll::-webkit-scrollbar { display: none; }
-main.rs2 .rs2-scroll > * { flex-shrink: 0; }
+main.rs2 .rs2-body > :not(.rs2-panel) { flex-shrink: 0; }
 
-/* ---------- Titre ---------- */
+/* ---------- Titre (taille réglée sur le texte, pas sur le h1 commun) ---------- */
 
 main.rs2 .rs2-title {
   position: relative;
   align-self: center;
+  max-width: 100%;
   margin: 0;
-  padding: 0 26px;
+  padding: 0 24px;
   font-weight: 700;
   text-align: center;
-  text-wrap: balance;
+  white-space: nowrap;
   text-shadow: 0 0 14px rgba(200, 140, 255, .65), 0 3px 0 rgba(60, 10, 120, .6);
+}
+
+.rs2-title span {
+  display: block;
+  font-size: min(clamp(18px, 3.6cqh, 27px), 6.4cqw);
+  line-height: 1.15;
 }
 
 .rs2-title::before,
@@ -166,8 +185,8 @@ main.rs2 .rs2-title {
   content: "";
   position: absolute;
   top: 50%;
-  width: 16px;
-  height: 20px;
+  width: 14px;
+  height: 18px;
   background:
     linear-gradient(var(--rs-pink), var(--rs-pink)) 0 0 / 100% 3px no-repeat,
     linear-gradient(var(--rs-pink), var(--rs-pink)) 0 50% / 100% 3px no-repeat,
@@ -178,27 +197,35 @@ main.rs2 .rs2-title {
 .rs2-title::before { left: 2px; transform: translateY(-50%) skewY(-18deg); }
 .rs2-title::after { right: 2px; transform: translateY(-50%) skewY(18deg); }
 
-/* ---------- Gagnant(s) de la manche ---------- */
+/* ---------- Gagnant(s) et lettre, côte à côte ---------- */
+
+.rs2-summary {
+  --sh: clamp(54px, 11.5cqh, 100px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: stretch;
+}
 
 .rs2-winner {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
-  min-height: 96px;
-  padding: 10px 12px 10px 6px;
+  gap: 6px;
+  min-height: var(--sh);
+  padding: 4px 10px 4px 4px;
   border: 2px solid transparent;
-  border-radius: 24px;
+  border-radius: 20px;
   background:
     radial-gradient(ellipse at 14% 55%, rgba(255, 190, 60, .22), transparent 55%),
     linear-gradient(160deg, rgba(60, 24, 128, .95), rgba(30, 12, 84, .95) 70%) padding-box,
     linear-gradient(110deg, #ffd36a, #c46bff 45%, #ff6fd8) border-box;
-  box-shadow: 0 0 20px rgba(200, 90, 255, .45), inset 0 1px 0 rgba(255, 255, 255, .12);
+  box-shadow: 0 0 18px rgba(200, 90, 255, .45), inset 0 1px 0 rgba(255, 255, 255, .12);
 }
 
 .rs2-trophy {
-  width: 76px;
-  height: 76px;
+  width: calc(var(--sh) * .8);
+  height: calc(var(--sh) * .8);
   object-fit: contain;
   filter: drop-shadow(0 0 12px rgba(255, 200, 70, .55));
 }
@@ -207,13 +234,14 @@ main.rs2 .rs2-title {
   min-width: 0;
   display: grid;
   justify-items: center;
-  gap: 2px;
+  gap: 1px;
   text-align: center;
 }
 
 .rs2-winner-copy small {
-  font-size: 13px;
+  font-size: clamp(11px, 1.7cqh, 13px);
   font-weight: 600;
+  line-height: 1.15;
   color: #efe6ff;
 }
 
@@ -221,34 +249,44 @@ main.rs2 .rs2-title {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  max-width: 100%;
+  gap: 3px;
+  width: 100%;
+  min-width: 0;
 }
 
 .rs2-winner-copy > strong span {
   min-width: 0;
-  font-size: 21px;
+  font-size: clamp(15px, 2.8cqh, 21px);
   font-weight: 700;
   line-height: 1.1;
   color: var(--rs-gold);
   text-shadow: 0 0 10px rgba(255, 190, 60, .55), 0 2px 0 rgba(90, 40, 0, .5);
   overflow-wrap: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
-.rs2-winner.is-empty .rs2-winner-copy > strong span { color: #e6dcff; font-size: 17px; }
+.rs2-winner.is-empty .rs2-winner-copy > strong span { color: #e6dcff; font-size: clamp(14px, 2.4cqh, 17px); }
 
-.rs2-laurel { flex: 0 0 auto; width: 14px; color: var(--rs-gold); }
+.rs2-laurel { flex: 0 0 auto; width: 11px; color: var(--rs-gold); }
 .rs2-laurel svg { display: block; width: 100%; height: auto; }
 .rs2-laurel.is-right svg { transform: scaleX(-1); }
 
-.rs2-winner-avatars {
+.rs2-winner-meta {
   display: flex;
-  margin-top: 2px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 1px;
 }
 
+.rs2-winner-avatars { display: flex; }
+
 .rs2-winner-avatars span {
-  width: 26px;
-  height: 26px;
+  width: clamp(20px, 3.2cqh, 26px);
+  height: clamp(20px, 3.2cqh, 26px);
   margin-left: -6px;
   border: 2px solid var(--rs-gold);
   border-radius: 50%;
@@ -260,57 +298,60 @@ main.rs2 .rs2-title {
 .rs2-winner-avatars img { display: block; width: 100%; height: 100%; object-fit: cover; }
 
 .rs2-points-badge {
-  display: grid;
-  justify-items: center;
-  gap: 2px;
-  min-width: 70px;
-  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
   border: 2px solid transparent;
-  border-radius: 18px;
+  border-radius: 999px;
   background:
     linear-gradient(160deg, #8a3cf0, #4a17b8) padding-box,
     linear-gradient(150deg, #ffd0fb, #c46bff 50%, #8a4cff) border-box;
-  box-shadow: 0 0 16px rgba(196, 107, 255, .65);
-  font-size: 20px;
+  box-shadow: 0 0 10px rgba(196, 107, 255, .6);
+  font-size: clamp(12px, 1.9cqh, 15px);
   font-weight: 700;
+  line-height: 1.2;
   white-space: nowrap;
 }
 
-.rs2-points-badge i { width: 18px; color: var(--rs-gold); filter: drop-shadow(0 0 4px rgba(255, 200, 60, .8)); }
+.rs2-points-badge i { width: 13px; color: var(--rs-gold); filter: drop-shadow(0 0 4px rgba(255, 200, 60, .8)); }
 .rs2-points-badge svg { display: block; width: 100%; height: auto; }
-.rs2-points-badge.is-zero { font-size: 17px; opacity: .8; }
-
-/* ---------- Lettre de la manche ---------- */
+.rs2-points-badge.is-zero { opacity: .8; }
 
 .rs2-letter {
-  align-self: center;
-  display: flex;
-  align-items: center;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  width: clamp(66px, 20cqw, 96px);
+  padding: 4px 4px 6px;
+  border: 2px solid rgba(196, 107, 255, .7);
+  border-radius: 20px;
+  background: rgba(30, 12, 84, .85);
 }
 
 .rs2-letter span {
-  padding: 8px 40px 8px 18px;
-  border: 2px solid rgba(196, 107, 255, .7);
-  border-radius: 999px 0 0 999px;
-  background: rgba(30, 12, 84, .85);
-  font-size: 15px;
+  font-size: clamp(10px, 1.55cqh, 12px);
   font-weight: 600;
-  white-space: nowrap;
+  line-height: 1.05;
+  text-align: center;
+  color: #efe6ff;
 }
 
 .rs2-letter b {
   display: grid;
   place-items: center;
-  width: 54px;
-  height: 54px;
-  margin-left: -28px;
-  border: 3px solid transparent;
-  border-radius: 16px;
+  width: calc(var(--sh) * .5);
+  height: calc(var(--sh) * .5);
+  min-width: 30px;
+  min-height: 30px;
+  border: 2px solid transparent;
+  border-radius: 12px;
   background:
     radial-gradient(circle at 40% 28%, #b067ff, #6a22d6 70%) padding-box,
     linear-gradient(150deg, #ffd0fb, #d67bff 50%, #8a4cff) border-box;
-  box-shadow: 0 0 20px rgba(210, 100, 255, .8), inset 0 3px 0 rgba(255, 255, 255, .28);
-  font-size: 32px;
+  box-shadow: 0 0 16px rgba(210, 100, 255, .8), inset 0 3px 0 rgba(255, 255, 255, .28);
+  font-size: calc(var(--sh) * .32);
   font-weight: 700;
   line-height: 1;
 }
@@ -318,45 +359,53 @@ main.rs2 .rs2-title {
 /* ---------- Correction des réponses ---------- */
 
 .rs2-panel {
-  display: grid;
-  gap: 12px;
-  padding: 14px 10px 12px;
+  --pg: clamp(4px, 1cqh, 10px);
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--pg);
+  padding: var(--pg) 8px;
   border: 2px solid transparent;
-  border-radius: 26px;
+  border-radius: 22px;
   background:
     linear-gradient(170deg, rgba(42, 16, 104, .92), rgba(24, 10, 70, .94)) padding-box,
     linear-gradient(160deg, #e08bff, #9a4cff 45%, #ff6fd8) border-box;
   box-shadow: 0 0 22px rgba(190, 90, 255, .5), inset 0 1px 0 rgba(255, 255, 255, .1);
 }
 
+.rs2-panel > :not(.rs2-rows-wrap) { flex-shrink: 0; }
+
 .rs2-panel-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   padding: 0 4px;
 }
 
-.rs2-panel-icon { width: 26px; height: 26px; color: #d9b8ff; flex: 0 0 auto; }
+.rs2-panel-icon { width: 20px; height: 20px; color: #d9b8ff; flex: 0 0 auto; }
 .rs2-panel-icon svg { display: block; width: 100%; height: 100%; }
 
 main.rs2 .rs2-panel-title h2 {
   flex: 1;
   margin: 0;
-  font-size: 19px;
+  font-size: clamp(15px, 2.3cqh, 19px);
   font-weight: 700;
   line-height: 1.15;
+  white-space: nowrap;
 }
 
 .rs2-panel-title #resPosition {
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 700;
   color: #e6d4ff;
   font-variant-numeric: tabular-nums;
 }
 
 .rs2-nav {
+  --nh: clamp(34px, 6.2cqh, 52px);
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  grid-template-columns: var(--nh) minmax(0, 1fr) var(--nh);
   align-items: center;
   gap: 8px;
   outline: none;
@@ -367,8 +416,8 @@ main.rs2 .rs2-panel-title h2 {
 .rs2-nav:focus-visible { outline: 3px solid #d6aeff; outline-offset: 3px; border-radius: 16px; }
 
 .rs2-nav > button {
-  width: 44px;
-  height: 44px;
+  width: var(--nh);
+  height: var(--nh);
   margin: 0;
   padding: 0 0 3px;
   border: 2px solid rgba(214, 160, 255, .8);
@@ -376,10 +425,14 @@ main.rs2 .rs2-panel-title h2 {
   background: radial-gradient(circle at 50% 35%, #4a1c96, #24105e);
   box-shadow: 0 0 12px rgba(196, 107, 255, .5);
   color: #fff;
-  font-size: 28px;
+  font-size: calc(var(--nh) * .6);
   line-height: 1;
   cursor: pointer;
 }
+
+/* Zone de toucher d'au moins 44 px même quand la flèche est plus petite */
+.rs2-nav > button { position: relative; }
+.rs2-nav > button::after { content: ""; position: absolute; inset: min(0px, calc((var(--nh) - 44px) / 2)); }
 
 .rs2-nav > button:disabled { opacity: .35; box-shadow: none; cursor: default; }
 
@@ -387,82 +440,131 @@ main.rs2 .rs2-panel-title h2 {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  min-height: 60px;
-  padding: 8px 12px;
+  gap: 8px;
+  height: var(--nh);
+  padding: 2px 10px;
   border: 2px solid rgba(214, 160, 255, .75);
-  border-radius: 18px;
+  border-radius: 16px;
   background: rgba(30, 12, 84, .7);
   box-shadow: inset 0 0 14px rgba(160, 90, 255, .25);
 }
 
-.rs2-category span { font-size: 30px; line-height: 1; }
+.rs2-category span { font-size: calc(var(--nh) * .5); line-height: 1; }
 
 .rs2-category strong {
   min-width: 0;
-  font-size: 17px;
+  font-size: clamp(14px, 2.3cqh, 18px);
   font-weight: 700;
-  line-height: 1.15;
+  line-height: 1.1;
   text-align: center;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .rs2-dots {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 4px;
+  gap: 2px;
+  height: clamp(12px, 2.2cqh, 22px);
+  align-items: center;
 }
 
-/* Zone de toucher de 24 px pour un point de 10 px */
+/* Zone de toucher de 24 px pour un point de 10 px (elle déborde du rang) */
 .rs2-dots button {
   width: 24px;
   height: 24px;
   margin: 0;
   padding: 0;
   border: 0;
-  background: radial-gradient(circle, rgba(196, 160, 255, .45) 0 5px, transparent 5.5px);
+  background: radial-gradient(circle, rgba(196, 160, 255, .45) 0 4.5px, transparent 5px);
   cursor: pointer;
 }
 
 .rs2-dots button[aria-current="true"] {
-  background: radial-gradient(circle, var(--rs-pink) 0 6px, transparent 6.5px);
+  background: radial-gradient(circle, var(--rs-pink) 0 5.5px, transparent 6px);
   filter: drop-shadow(0 0 5px var(--rs-pink));
 }
 
-/* ---------- Une ligne par joueur ---------- */
+/* ---------- Joueurs : la place restante, partagée ---------- */
 
-.rs2-rows { display: grid; gap: 8px; }
+.rs2-rows-wrap {
+  container: rs2rows / size;
+  flex: 0 1 calc(var(--rows-n, 1) * 82px);
+  min-height: 0;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+
+.rs2-rows-wrap::-webkit-scrollbar { display: none; }
+.rs2-rows-wrap:has(.n-2) { --rows-n: 2; }
+.rs2-rows-wrap:has(.n-3) { --rows-n: 3; }
+.rs2-rows-wrap:has(.n-4) { --rows-n: 4; }
+.rs2-rows-wrap:has(.n-5) { --rows-n: 5; }
+.rs2-rows-wrap:has(.n-6) { --rows-n: 6; }
+.rs2-rows-wrap:has(.n-7) { --rows-n: 7; }
+.rs2-rows-wrap:has(.n-8) { --rows-n: 8; }
+
+.rs2-rows {
+  --rg: 5px;
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr));
+  grid-auto-rows: minmax(var(--min-row, 46px), 78px);
+  gap: var(--rg);
+  height: 100%;
+  align-content: start;
+}
+
+/* Une colonne tant que chaque ligne garde au moins 46 px ; en dessous,
+   deux colonnes (seuil = n × 46 px + écarts). */
+@container rs2rows (max-height: 97px)  { .rs2-rows.n-2 { --cols: 2; --min-row: 40px; } }
+@container rs2rows (max-height: 149px) { .rs2-rows.n-3 { --cols: 2; --min-row: 40px; } }
+@container rs2rows (max-height: 201px) { .rs2-rows.n-4 { --cols: 2; --min-row: 40px; } }
+@container rs2rows (max-height: 253px) { .rs2-rows.n-5 { --cols: 2; --min-row: 40px; } }
+@container rs2rows (max-height: 305px) { .rs2-rows.n-6 { --cols: 2; --min-row: 40px; } }
+@container rs2rows (max-height: 357px) { .rs2-rows.n-7 { --cols: 2; --min-row: 40px; } }
+@container rs2rows (max-height: 409px) { .rs2-rows.n-8 { --cols: 2; --min-row: 40px; } }
 
 .rs2-row {
+  container: rs2row / size;
+  min-width: 0;
   --tone: rgba(196, 160, 255, .35);
   --tone-strong: #b9a6e6;
-  display: grid;
-  grid-template-columns: 44px minmax(0, .7fr) minmax(0, 1.6fr) 32px auto;
-  grid-template-areas: "avatar name answer status points";
-  align-items: center;
-  gap: 8px;
-  min-height: 60px;
-  padding: 7px 10px 7px 7px;
   border: 2px solid var(--tone);
-  border-radius: 18px;
+  border-radius: 16px;
   background: linear-gradient(180deg, rgba(66, 34, 140, .55), rgba(44, 20, 106, .55));
 }
 
-.rs2-row.is-valid      { --tone: rgba(53, 224, 138, .75); --tone-strong: var(--rs-green); box-shadow: 0 0 12px rgba(53, 224, 138, .25); }
+.rs2-row.is-valid      { --tone: rgba(53, 224, 138, .75); --tone-strong: var(--rs-green); box-shadow: 0 0 10px rgba(53, 224, 138, .22); }
 .rs2-row.is-invalid    { --tone: rgba(255, 84, 112, .65); --tone-strong: var(--rs-red); }
 .rs2-row.is-duplicate  { --tone: rgba(255, 200, 58, .7);  --tone-strong: var(--rs-gold); }
 .rs2-row.is-unverified { --tone: rgba(214, 110, 255, .65); --tone-strong: #e08bff; }
 .rs2-row.is-empty      { --tone: rgba(190, 175, 230, .3); --tone-strong: #b9a6e6; }
+.rs2-row.is-me { background: linear-gradient(180deg, rgba(86, 44, 168, .62), rgba(58, 26, 128, .62)); }
+
+/* Présentation large, sur une ligne : avatar | nom | réponse | statut | points.
+   Toutes les tailles suivent la hauteur de la ligne (cqh = 1 % de la ligne). */
+.rs2-row-in {
+  --av: clamp(24px, 72cqh, 44px);
+  display: grid;
+  grid-template-columns: var(--av) minmax(0, .7fr) minmax(0, 1.6fr) auto auto;
+  grid-template-areas: "avatar name answer status points";
+  align-items: center;
+  gap: 2px 8px;
+  height: 100%;
+  padding: 0 8px 0 clamp(4px, 9cqh, 7px);
+}
 
 .rs2-row-avatar {
   grid-area: avatar;
   position: relative;
-  width: 44px;
-  height: 44px;
+  width: var(--av);
+  height: var(--av);
   padding: 2px;
   border: 2px solid rgba(214, 170, 255, .7);
-  border-radius: 13px;
+  border-radius: 30%;
   background: linear-gradient(145deg, #7c46ff, #3a1e9c);
 }
 
@@ -471,15 +573,15 @@ main.rs2 .rs2-panel-title h2 {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  border-radius: 9px;
+  border-radius: 24%;
 }
 
 .rs2-crown {
   position: absolute;
-  top: -12px;
-  right: -8px;
+  top: -9px;
+  right: -7px;
   color: var(--rs-gold);
-  font-size: 18px;
+  font-size: 15px;
   font-style: normal;
   line-height: 1;
   transform: rotate(18deg);
@@ -492,7 +594,7 @@ main.rs2 .rs2-panel-title h2 {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 6px;
+  gap: 1px 5px;
 }
 
 .rs2-row-name strong {
@@ -501,17 +603,18 @@ main.rs2 .rs2-panel-title h2 {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 15px;
+  font-size: clamp(12px, 28cqh, 15px);
   font-weight: 600;
+  line-height: 1.15;
 }
 
 .rs2-row-name small {
-  padding: 1px 7px;
+  padding: 0 6px;
   border: 1.5px solid rgba(214, 170, 255, .8);
-  border-radius: 8px;
-  font-size: 11px;
+  border-radius: 7px;
+  font-size: 10.5px;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.35;
   color: #efe2ff;
 }
 
@@ -519,41 +622,49 @@ main.rs2 .rs2-panel-title h2 {
   grid-area: answer;
   min-width: 0;
   display: grid;
-  gap: 1px;
-  padding: 7px 10px;
+  align-content: center;
+  max-height: 100%;
+  padding: clamp(1px, 7cqh, 6px) 8px;
   border: 2px solid var(--tone);
-  border-radius: 12px;
+  border-radius: 10px;
   background: rgba(16, 24, 48, .55);
 }
 
 .rs2-row-answer strong {
-  font-size: 15px;
+  font-size: clamp(12.5px, 28cqh, 15px);
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.15;
+  overflow: hidden;
   overflow-wrap: break-word;
   hyphens: auto;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .rs2-row.is-empty .rs2-row-answer strong { font-weight: 600; font-style: italic; color: #b9a6e6; }
 
 .rs2-row-answer small {
   font-family: "DM Sans", system-ui, sans-serif;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.15;
   color: var(--tone-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .rs2-status {
   grid-area: status;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: clamp(20px, 52cqh, 30px);
+  height: clamp(20px, 52cqh, 30px);
   border: 2px solid var(--tone-strong);
-  border-radius: 9px;
+  border-radius: 8px;
   color: var(--tone-strong);
-  font-size: 19px;
+  font-size: clamp(13px, 34cqh, 18px);
   font-weight: 800;
   line-height: 1;
   background: rgba(10, 6, 34, .45);
@@ -562,8 +673,8 @@ main.rs2 .rs2-panel-title h2 {
 
 .rs2-points {
   grid-area: points;
-  min-width: 38px;
-  font-size: 14px;
+  min-width: 34px;
+  font-size: clamp(11.5px, 25cqh, 14px);
   font-weight: 700;
   text-align: right;
   white-space: nowrap;
@@ -572,253 +683,158 @@ main.rs2 .rs2-panel-title h2 {
 
 .rs2-row:not(.is-valid) .rs2-points { color: #b9a6e6; }
 
-.rs2-row.is-me { background: linear-gradient(180deg, rgba(86, 44, 168, .62), rgba(58, 26, 128, .62)); }
+/* Ligne basse : le motif de refus prend trop de place, on le retire
+   (le symbole et la couleur du statut restent). */
+@container rs2row (max-height: 61px) {
+  .rs2-row-answer small { display: none; }
+  .rs2-row-answer strong { -webkit-line-clamp: 1; }
+}
+
+/* Ligne étroite (petit téléphone, ou deux colonnes) : deux étages.
+   haut : avatar | nom | points ; bas : avatar | réponse | statut */
+@container rs2row (max-width: 330px) {
+  .rs2-row-in {
+    --av: clamp(22px, 62cqh, 42px);
+    grid-template-columns: var(--av) minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "avatar name   points status"
+      "avatar answer answer answer";
+    grid-template-rows: auto auto;
+    align-content: center;
+    column-gap: 6px;
+    row-gap: clamp(1px, 5cqh, 4px);
+    padding: 0 6px 0 5px;
+  }
+  .rs2-row-name { flex-wrap: nowrap; }
+  .rs2-row-name strong { font-size: clamp(11.5px, 25cqh, 14px); }
+  .rs2-row-name small { font-size: 9.5px; padding: 0 4px; }
+  .rs2-row-answer { padding: 0 6px; border-width: 1.5px; border-radius: 8px; }
+  .rs2-row-answer strong { font-size: clamp(12px, 27cqh, 15px); -webkit-line-clamp: 1; }
+  .rs2-row-answer small { display: none; }
+  .rs2-status { width: clamp(17px, 34cqh, 24px); height: clamp(17px, 34cqh, 24px); font-size: clamp(11px, 24cqh, 15px); border-radius: 6px; border-width: 1.5px; }
+  .rs2-points { min-width: 0; font-size: clamp(10.5px, 22cqh, 13px); }
+}
+
+/* Case très étroite (deux colonnes sur petit téléphone) : le nom garde la
+   place. « pt » disparaît (+1 / 0) et l'étiquette « Toi » devient un liseré. */
+@container rs2row (max-width: 200px) {
+  .rs2-points small { display: none; }
+  .rs2-row-name small {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .rs2-row.is-me .rs2-row-in { border-radius: 14px; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .55); }
+}
+
+/* Ligne étroite mais haute : la réponse peut tenir sur deux lignes et le motif s'affiche. */
+@container rs2row (max-width: 330px) and (min-height: 72px) {
+  .rs2-row-answer strong { -webkit-line-clamp: 2; }
+}
 
 /* ---------- Signalement et légende ---------- */
 
 .rs2-report {
-  justify-self: center;
+  align-self: center;
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  margin: 2px 0 0;
-  padding: 8px 20px;
+  gap: 7px;
+  min-height: clamp(30px, 5.2cqh, 44px);
+  margin: 0;
+  padding: 2px 18px;
   border: 2px solid rgba(214, 160, 255, .75);
   border-radius: 999px;
   background: rgba(36, 14, 92, .8);
   box-shadow: 0 0 12px rgba(196, 107, 255, .35);
   color: #fff;
-  font: 600 15px/1.2 "Fredoka", "DM Sans", system-ui, sans-serif;
+  font: 600 clamp(13px, 2cqh, 15px)/1.2 "Fredoka", "DM Sans", system-ui, sans-serif;
   cursor: pointer;
 }
 
-.rs2-report svg { width: 20px; height: 20px; flex: 0 0 auto; }
+.rs2-report svg { width: 18px; height: 18px; flex: 0 0 auto; }
 .rs2-report:disabled { opacity: .45; box-shadow: none; cursor: default; }
 
 .rs2-legend {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 4px 9px;
+  gap: 2px 8px;
   margin: 0;
   font-family: "DM Sans", system-ui, sans-serif;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
+  line-height: 1.25;
   color: #d9ccf5;
 }
 
-.rs2-legend b { font-size: 14px; font-weight: 800; }
+.rs2-legend b { font-size: 12.5px; font-weight: 800; }
 .rs2-legend .is-valid b { color: var(--rs-green); }
 .rs2-legend .is-empty b { color: #b9a6e6; }
 .rs2-legend .is-unverified b { color: #e08bff; }
 .rs2-legend .is-invalid b { color: var(--rs-red); }
 .rs2-legend .is-duplicate b { color: var(--rs-gold); }
 
-/* ---------- Boutons du bas ---------- */
+/* ---------- Bouton de progression ---------- */
 
 .rs2-actions {
   display: grid;
-  gap: 8px;
-  padding: 4px 2px 0;
+  padding: 0 2px;
 }
 
-.rs2-actions.is-split { grid-template-columns: minmax(0, .9fr) minmax(0, 1.3fr); }
-
+.rs2-continue,
 .rs2-wait {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  text-align: center;
-  color: #d9ccf5;
-}
-
-.rs2-ranking-btn,
-.rs2-continue {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  min-height: 56px;
+  min-height: clamp(46px, 7.6cqh, 60px);
   margin: 0;
-  padding: 8px 14px;
-  border: 3px solid transparent;
+  padding: 6px 14px;
   border-radius: 999px;
-  color: #fff;
-  font: 600 17px/1.1 "Fredoka", "DM Sans", system-ui, sans-serif;
-  text-shadow: 0 2px 3px rgba(0, 0, 0, .3);
-  cursor: pointer;
+  text-align: center;
 }
 
-.rs2-ranking-btn svg { width: 30px; height: 24px; flex: 0 0 auto; }
-
-/* Bouton individuel : classement chez ce joueur seulement */
-.rs2-ranking-btn {
-  background:
-    linear-gradient(180deg, rgba(60, 24, 130, .95), rgba(34, 12, 90, .95)) padding-box,
-    linear-gradient(110deg, #ff6fd8, #c46bff 50%, #8a4cff) border-box;
-  box-shadow: 0 0 16px rgba(196, 107, 255, .5);
-}
-
-/* Bouton principal (dégradé) : classement pour les joueurs qui attendent l'hôte,
-   passage à la suite pour celui qui peut faire avancer la partie. */
-.rs2-ranking-btn.is-main,
 .rs2-continue {
+  border: 3px solid transparent;
   background:
     linear-gradient(180deg, #c06bff 0%, #9238f0 50%, #6a1fc8 100%) padding-box,
     linear-gradient(160deg, #ffd0fb, #e58cff 50%, #a35cff) border-box;
   box-shadow: 0 0 22px rgba(190, 90, 255, .75), 0 8px 18px rgba(10, 2, 40, .5), inset 0 3px 0 rgba(255, 255, 255, .35);
-}
-
-.rs2-ranking-btn.is-main { font-size: 19px; }
-
-.rs2-continue:disabled { opacity: .6; cursor: default; }
-
-:is(.rs2-ranking-btn, .rs2-continue, .rs2-report):not(:disabled):active { transform: scale(.98); }
-
-/* ---------- Panneau de classement (local au joueur) ---------- */
-
-.rs2-ranking {
-  position: absolute;
-  inset: 0;
-  z-index: 5;
-  display: grid;
-  align-items: end;
-  padding: 12px 10px max(12px, env(safe-area-inset-bottom));
-  background: rgba(10, 4, 34, .6);
-  backdrop-filter: blur(3px);
-}
-
-.rs2-ranking-card {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 12px;
-  max-height: 100%;
-  padding: 16px 12px 14px;
-  border: 2px solid transparent;
-  border-radius: 26px;
-  background:
-    radial-gradient(ellipse 70% 30% at 50% 0%, rgba(255, 190, 60, .16), transparent 70%),
-    linear-gradient(170deg, #2e1278, #170a4a) padding-box,
-    linear-gradient(160deg, #ffd36a, #c46bff 45%, #ff6fd8) border-box;
-  box-shadow: 0 0 30px rgba(190, 90, 255, .6);
-  animation: rs2SheetIn .22s ease-out both;
-}
-
-.rs2-ranking-card > header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.rs2-ranking-icon { width: 40px; height: 30px; color: var(--rs-gold); }
-.rs2-ranking-icon svg { display: block; width: 100%; height: 100%; }
-
-main.rs2 .rs2-ranking-card h2 { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.1; }
-.rs2-ranking-card header small { font-size: 13px; color: #d9ccf5; }
-
-.rs2-ranking-list {
-  display: grid;
-  align-content: start;
-  gap: 8px;
-  min-height: 0;
-  margin: 0;
-  padding: 2px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  list-style: none;
-}
-
-.rs2-rank-row {
-  display: grid;
-  grid-template-columns: 30px 44px minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 8px;
-  min-height: 58px;
-  padding: 6px 12px 6px 8px;
-  border: 2px solid rgba(196, 160, 255, .35);
-  border-radius: 16px;
-  background: linear-gradient(180deg, rgba(66, 34, 140, .6), rgba(44, 20, 106, .6));
-}
-
-.rs2-rank-row .rs2-row-avatar,
-.rs2-rank-row .rs2-row-name { grid-area: auto; }
-
-.rs2-rank {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: rgba(196, 160, 255, .25);
-  font-size: 16px;
-  font-weight: 700;
-}
-
-.rs2-rank-row.rank-1 { border-color: rgba(255, 200, 58, .8); box-shadow: 0 0 12px rgba(255, 190, 60, .3); }
-.rs2-rank-row.rank-1 .rs2-rank { background: linear-gradient(160deg, #ffe08a, #f0a412); color: #4a2600; }
-.rs2-rank-row.rank-2 .rs2-rank { background: linear-gradient(160deg, #f2f2ff, #a9a9c9); color: #2a2a4a; }
-.rs2-rank-row.rank-3 .rs2-rank { background: linear-gradient(160deg, #ffc49a, #c06a2c); color: #3a1800; }
-.rs2-rank-row.is-me { background: linear-gradient(180deg, rgba(96, 48, 180, .7), rgba(64, 28, 140, .7)); }
-
-.rs2-rank-gain {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--rs-green);
-  white-space: nowrap;
-}
-
-.rs2-rank-total {
-  font-size: 17px;
-  font-weight: 700;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-.rs2-ranking-close {
-  min-height: 52px;
-  margin: 0;
-  border: 3px solid transparent;
-  border-radius: 999px;
-  background:
-    linear-gradient(180deg, #c06bff 0%, #9238f0 50%, #6a1fc8 100%) padding-box,
-    linear-gradient(160deg, #ffd0fb, #e58cff 50%, #a35cff) border-box;
-  box-shadow: 0 0 18px rgba(190, 90, 255, .65);
   color: #fff;
-  font: 600 17px/1.1 "Fredoka", "DM Sans", system-ui, sans-serif;
+  font: 600 clamp(17px, 2.7cqh, 21px)/1.1 "Fredoka", "DM Sans", system-ui, sans-serif;
+  text-shadow: 0 2px 3px rgba(0, 0, 0, .3);
   cursor: pointer;
 }
 
-@keyframes rs2SheetIn {
-  from { opacity: 0; transform: translateY(24px); }
-  to { opacity: 1; transform: none; }
+.rs2-continue:disabled { opacity: .6; cursor: default; }
+.rs2-continue:not(:disabled):active,
+.rs2-report:not(:disabled):active { transform: scale(.98); }
+
+/* Joueurs qui attendent l'hôte : même emplacement, sans bouton. */
+.rs2-wait {
+  border: 2px dashed rgba(214, 160, 255, .55);
+  background: rgba(30, 12, 84, .6);
+  font-size: clamp(14px, 2.2cqh, 16px);
+  font-weight: 600;
+  color: #e6dcff;
 }
 
-/* ---------- Petits écrans ---------- */
+/* ---------- Faible hauteur (iPhone SE dans Safari, etc.) ----------
+   Les points de navigation disparaissent (le compteur « 1 / 6 », les flèches
+   et le balayage restent) et le nom des gagnants tient sur une ligne :
+   la place gagnée va aux lignes des joueurs. */
 
-/* Moins de 380 px : le nom passe au-dessus de la réponse. */
-@media (max-width: 379px) {
-  .rs2-row {
-    grid-template-columns: 40px minmax(0, 1fr) 30px auto;
-    grid-template-areas:
-      "avatar name   status points"
-      "avatar answer answer answer";
-    row-gap: 6px;
-  }
-  .rs2-row-avatar { width: 40px; height: 40px; }
-  .rs2-status { width: 30px; height: 30px; font-size: 17px; }
-  .rs2-trophy { width: 60px; height: 60px; }
-  .rs2-winner-copy > strong span { font-size: 18px; }
-  .rs2-points-badge { min-width: 60px; font-size: 17px; }
-  .rs2-actions.is-split .rs2-ranking-btn span { display: none; }
-  .rs2-actions.is-split { grid-template-columns: 64px minmax(0, 1fr); }
+@container rs2screen (max-height: 600px) {
+  .rs2-dots { display: none; }
+  .rs2-winner-copy > strong span { -webkit-line-clamp: 1; overflow-wrap: normal; white-space: nowrap; text-overflow: ellipsis; display: block; }
 }
 
-@media (max-width: 340px) {
-  .rs2-letter span { padding-right: 34px; font-size: 14px; }
-  .rs2-legend { gap: 3px 9px; font-size: 11px; }
-}
+/* ---------- Largeur réduite (320–360 px) ---------- */
 
-@media (prefers-reduced-motion: reduce) {
-  .rs2-ranking-card { animation: none; }
+@container rs2screen (max-width: 359px) {
+  .rs2-letter span { font-size: 9.5px; }
+  .rs2-winner { padding-right: 6px; }
+  .rs2-legend { gap: 1px 6px; font-size: 10px; }
 }
