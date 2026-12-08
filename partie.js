@@ -138,17 +138,78 @@
   }
 
   /* =========================================================
-     Son de la roue : une piste de 3,5 s, de la même durée que la rotation.
-     Elle démarre avec l'animation (réception de la lettre), pas au clic :
-     le délai réseau ne la décale plus. Le clic ne fait que déverrouiller
-     les sons en silence (iOS). Voir gameSound / playGameSound (app.js).
+     Son de la roue, calé sur le mouvement réel.
+     Au démarrage, on calcule l'instant où chaque séparation de lettre passe
+     sous le pointeur (même courbe que l'animation) et on y programme un tic
+     (Web Audio) ; le « clac » d'arrêt tombe à l'instant exact où la roue
+     s'immobilise. Tic et clac sont extraits du fichier d'origine.
+     L'animation démarre à la même heure que le premier son (latence de
+     sortie comprise). Sans Web Audio : lecture du fichier comme avant.
      ========================================================= */
 
   const WHEEL_SPIN_AUDIO = "/letter-wheel-spin.wav";
   const WHEEL_SPIN_VOLUME = 0.68;
+  const WHEEL_TICK = [2.95, 3.0];    // un tic du fichier (s)
+  const WHEEL_STOP = [3.44, 3.505];  // le clac d'arrêt du fichier (s)
+  const WHEEL_MIN_TICK_GAP = 0.018;  // au-delà de ~55 tics/s, on n'en garde qu'un
   gameSound(WHEEL_SPIN_AUDIO, WHEEL_SPIN_VOLUME);
 
+  const wheelAudio = { tick:null, stop:null };
+  registerGameAudioBuffer(WHEEL_SPIN_AUDIO, buffer => {
+    if (!buffer) return;
+    wheelAudio.tick = sliceAudio(buffer, WHEEL_TICK);
+    wheelAudio.stop = sliceAudio(buffer, WHEEL_STOP);
+  });
+
+  function sliceAudio(buffer, [from, to]) {
+    const ctx = gameAudioContext;
+    const start = Math.floor(from * buffer.sampleRate);
+    const end = Math.min(buffer.length, Math.floor(to * buffer.sampleRate));
+    const out = ctx.createBuffer(buffer.numberOfChannels, Math.max(1, end - start), buffer.sampleRate);
+    for (let c = 0; c < buffer.numberOfChannels; c++) {
+      out.getChannelData(c).set(buffer.getChannelData(c).subarray(start, end));
+    }
+    return out;
+  }
+
+  function wheelAudioClips() {
+    return wheelAudio.tick && wheelAudio.stop ? wheelAudio : null;
+  }
+
+  /*
+   * Programme tous les sons d'une rotation de `from` à `to` degrés en
+   * `durationMs` (courbe 1 - (1 - t)^3, comme l'animation). Renvoie le délai
+   * (ms) à appliquer au départ visuel, ou null si Web Audio n'est pas prêt.
+   */
+  function scheduleWheelSound(from, to, durationMs) {
+    const ctx = gameAudioContext;
+    if (ctx && ctx.state !== "running") ctx.resume?.();
+    const clips = wheelAudioClips();
+    if (!ctx || ctx.state !== "running" || !clips || durationMs < 200) return null;
+    stopScheduledGameAudio();
+
+    const lead = 0.05;
+    const begin = ctx.currentTime + lead;
+    const seconds = durationMs / 1000;
+    const distance = to - from;
+    let last = -1;
+    // Séparations entre deux lettres : à SEGMENT/2 de chaque centre.
+    let edge = Math.floor((from - SEGMENT / 2) / SEGMENT + 1) * SEGMENT + SEGMENT / 2;
+    for (; edge < to; edge += SEGMENT) {
+      const progress = (edge - from) / distance;
+      const at = (1 - Math.cbrt(1 - progress)) * seconds;
+      if (at - last < WHEEL_MIN_TICK_GAP) continue;
+      last = at;
+      scheduleGameAudio(clips.tick, begin + at, WHEEL_SPIN_VOLUME);
+    }
+    scheduleGameAudio(clips.stop, begin + seconds, WHEEL_SPIN_VOLUME);
+
+    const latency = Number(ctx.outputLatency || ctx.baseLatency || 0);
+    return (lead + latency) * 1000;
+  }
+
   function stopSpinSound() {
+    stopScheduledGameAudio();
     stopGameSound(WHEEL_SPIN_AUDIO);
   }
 
@@ -289,12 +350,13 @@
         ? 1
         : 3500;
 
-    const started =
-      performance.now();
+    // Sons programmés sur le mouvement ; le départ visuel attend le
+    // premier son (sinon : lecture du fichier dès maintenant).
+    const audioDelay = scheduleWheelSound(start, target, duration);
+    if (audioDelay === null) playSpinSound(duration / 1000);
 
-    playSpinSound(
-      duration / 1000
-    );
+    const started =
+      performance.now() + (audioDelay || 0);
 
     const tick = now => {
       if (
@@ -372,6 +434,7 @@
 
       runtime.animating = false;
       runtime.lastVersion = version;
+      revealLetter(letter);
 
       landedZone?.classList.remove(
         "is-spinning"
@@ -419,6 +482,35 @@
 
     runtime.animationFrame =
       requestAnimationFrame(tick);
+  }
+
+  function wheelCopy(letter, revealed, isChooser, chooserName) {
+    if (letter && revealed) {
+      return `<strong>Lettre tirée : ${escapeHtml(letter)} !</strong>
+        <span>${isChooser ? "Valide-la ou relance la roue." : `${escapeHtml(chooserName)} valide la lettre…`}</span>`;
+    }
+    if (letter) {
+      return `<strong>La roue tourne…</strong>
+        <span>La lettre s’affiche à l’arrêt.</span>`;
+    }
+    return isChooser
+      ? `<strong>C’est l’heure de la roue !</strong>
+         <span>On tire une lettre au hasard…</span>`
+      : `<strong>C’est à ${escapeHtml(chooserName)}</strong>
+         <span>de lancer la roue…</span>`;
+  }
+
+  // Immobilisation : la lettre est annoncée partout au même moment.
+  function revealLetter(letter) {
+    const state = session.state;
+    document.getElementById("pbw1WheelZone")?.classList.add("is-revealed");
+    const copy = document.getElementById("pbw1ChooserCopy");
+    if (copy && state) {
+      const chooser = state.players.find(p => p.id === state.letterChooserPlayerId);
+      copy.innerHTML = wheelCopy(letter, true, me()?.id === state.letterChooserPlayerId, chooser?.name || "Un joueur");
+    }
+    const wait = document.querySelector("main.pbw1-screen .pbw1-wait");
+    if (wait) wait.textContent = "La lettre va être validée…";
   }
 
   function renderLetterWheelV1() {
@@ -544,8 +636,14 @@
       chooser?.name ||
       "Un joueur";
 
+    // La lettre n'est annoncée qu'une fois la roue arrêtée sur cet écran
+    // (runtime.lastVersion est posé à l'immobilisation, voir animateToLetter).
+    const revealed =
+      !!selectedLetter &&
+      runtime.lastVersion === version;
+
     setScreen(`
-      <main class="pbw1-screen letter-prototype lw2 ${selectedLetter ? "is-drawn" : ""}">
+      <main class="pbw1-screen letter-prototype lw2">
         <div class="lw2-decor" aria-hidden="true">
           <span class="lw2-halo is-violet"></span><span class="lw2-halo is-magenta"></span>
           <span class="lw2-tile is-a">A</span><span class="lw2-tile is-b">B</span><span class="lw2-tile is-c">C</span>
@@ -600,19 +698,8 @@
             >
           </div>
 
-          <div class="pbw1-chooser-copy lw2-chooser-copy">
-            ${
-              selectedLetter
-                ? `<strong>Lettre tirée : ${escapeHtml(selectedLetter)} !</strong>
-                   <span>${isChooser
-                     ? "Valide-la ou relance la roue."
-                     : `${escapeHtml(chooserName)} valide la lettre…`}</span>`
-                : isChooser
-                  ? `<strong>C’est l’heure de la roue !</strong>
-                     <span>On tire une lettre au hasard…</span>`
-                  : `<strong>C’est à ${escapeHtml(chooserName)}</strong>
-                     <span>de lancer la roue…</span>`
-            }
+          <div class="pbw1-chooser-copy lw2-chooser-copy" id="pbw1ChooserCopy">
+            ${wheelCopy(selectedLetter, revealed, isChooser, chooserName)}
           </div>
         </section>
 
@@ -622,7 +709,7 @@
             !selectedLetter
               ? "is-ready"
               : ""
-          }"
+          } ${revealed ? "is-revealed" : ""}"
           id="pbw1WheelZone"
           ${
             isChooser &&
@@ -669,6 +756,7 @@
           </div>
         </section>
 
+        <div class="lw2-bottom">
         ${
           isChooser &&
           selectedLetter
@@ -747,7 +835,7 @@
                 >
                   ${
                     selectedLetter
-                      ? "La lettre va être validée…"
+                      ? (revealed ? "La lettre va être validée…" : "La roue tourne…")
                       : `En attente de ${escapeHtml(
                           chooserName
                         )}…`
@@ -755,6 +843,7 @@
                 </p>
               `
         }
+        </div>
       </main>
     `);
 

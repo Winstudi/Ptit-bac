@@ -104,7 +104,60 @@ function gameSound(src, volume = 0.8) {
   return entry.audio;
 }
 
+/*
+ * Web Audio : pour les sons qui doivent tomber pile sur une animation
+ * (tics de la roue). Le contexte est créé et réveillé pendant un geste
+ * (obligatoire sur iOS) ; les fichiers sont décodés une seule fois.
+ */
+let gameAudioContext = null;
+const gameAudioBuffers = new Map();
+const gameAudioSources = new Set();
+const gameAudioReady = new Map();
+
+function gameAudioCtx() {
+  if (gameAudioContext) return gameAudioContext;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  try { gameAudioContext = new Ctx(); } catch { return null; }
+  return gameAudioContext;
+}
+
+function registerGameAudioBuffer(src, onReady) {
+  if (!gameAudioBuffers.has(src)) gameAudioBuffers.set(src, null);
+  if (onReady) gameAudioReady.set(src, onReady);
+  if (gameAudioContext) loadGameAudioBuffer(src);
+}
+
+function loadGameAudioBuffer(src) {
+  const current = gameAudioBuffers.get(src);
+  if (current) return current;
+  const ctx = gameAudioCtx();
+  if (!ctx || typeof fetch !== "function") return Promise.resolve(null);
+  const promise = fetch(src)
+    .then(response => response.arrayBuffer())
+    .then(bytes => new Promise((resolve, reject) => ctx.decodeAudioData(bytes, resolve, reject)))
+    .then(buffer => {
+      try { gameAudioReady.get(src)?.(buffer); } catch {}
+      return buffer;
+    })
+    .catch(() => null);
+  gameAudioBuffers.set(src, promise);
+  return promise;
+}
+
 function unlockGameSounds() {
+  const ctx = gameAudioCtx();
+  if (ctx) {
+    try {
+      if (ctx.state !== "running") ctx.resume?.();
+      // Un son vide joué pendant le geste déverrouille la sortie sur iOS.
+      const silent = ctx.createBufferSource();
+      silent.buffer = ctx.createBuffer(1, 1, 22050);
+      silent.connect(ctx.destination);
+      silent.start(0);
+    } catch {}
+    for (const src of gameAudioBuffers.keys()) loadGameAudioBuffer(src);
+  }
   for (const entry of gameSounds.values()) {
     if (entry.unlocked || entry.unlocking) continue;
     const { audio } = entry;
@@ -183,6 +236,28 @@ function emitGameStep(event, payload, { onDone, onFail } = {}) {
     });
   };
   send();
+}
+
+/** Programme un extrait de son à une heure précise du contexte Web Audio. */
+function scheduleGameAudio(buffer, when, volume = 1) {
+  const ctx = gameAudioContext;
+  if (!ctx || !buffer) return null;
+  const source = ctx.createBufferSource();
+  const gain = ctx.createGain();
+  gain.gain.value = volume;
+  source.buffer = buffer;
+  source.connect(gain).connect(ctx.destination);
+  source.onended = () => gameAudioSources.delete(source);
+  gameAudioSources.add(source);
+  source.start(Math.max(ctx.currentTime, when));
+  return source;
+}
+
+function stopScheduledGameAudio() {
+  for (const source of gameAudioSources) {
+    try { source.stop(); } catch {}
+  }
+  gameAudioSources.clear();
 }
 
 function stopGameSound(src) {

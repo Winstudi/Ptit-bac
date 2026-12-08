@@ -388,6 +388,10 @@ html body main.pbw1-screen.lw2 .lw2-chooser-copy {
   min-width:0;
   display:grid !important;
   gap:calc(4 * var(--u)) !important;
+  /* Place réservée pour deux lignes de titre et deux de texte : changer de
+     message (attente, roue qui tourne, lettre tirée) ne déplace pas la roue. */
+  align-content:center;
+  min-height:calc(2.3 * max(14px,calc(36 * var(--u))) + 2.4 * max(11.5px,calc(28 * var(--u))) + calc(4 * var(--u)) + 2px);
 }
 
 html body main.pbw1-screen.lw2 .lw2-chooser-copy strong {
@@ -411,7 +415,7 @@ html body main.pbw1-screen.lw2 .lw2-chooser-copy span {
 html body main.pbw1-screen.lw2 .pbw1-wheel-zone {
   flex:0 0 auto !important;
   align-self:center !important;
-  width:min(calc(720 * var(--u) + .5 * var(--x)), 96%, 520px, calc(var(--game-height, 100svh) - 350px)) !important;
+  width:min(calc(720 * var(--u) + .5 * var(--x)), 96%, 520px, calc(var(--game-height, 100svh) - 375px)) !important;
   max-width:none !important;
   aspect-ratio:1 !important;
   margin:auto !important;
@@ -494,7 +498,7 @@ html body main.pbw1-screen.lw2 #pbw1CenterLetter {
 }
 
 /* Lettre gagnante : blanche, lumineuse */
-html body main.pbw1-screen.lw2.is-drawn #pbw1CenterLetter,
+html body main.pbw1-screen.lw2 .pbw1-wheel-zone.is-revealed #pbw1CenterLetter,
 html body main.pbw1-screen.lw2 .pbw1-wheel-zone.is-landed #pbw1CenterLetter {
   color:#fff !important;
   text-shadow:0 0 calc(12 * var(--u)) #fff,0 0 calc(30 * var(--u)) rgba(255,95,210,.9),0 0 calc(50 * var(--u)) rgba(180,90,255,.8) !important;
@@ -508,6 +512,21 @@ html body main.pbw1-screen.lw2 .pbw1-wheel-zone.is-landed .pbw1-center {
 }
 
 /* ---------- Boutons ---------- */
+
+/* Zone du bas à hauteur fixe : « Lancer », « Relancer / Valider » (+ note
+   éventuelle) ou le message d'attente s'y succèdent sans jamais déplacer
+   la roue (centrée dans l'espace restant). */
+html body main.pbw1-screen.lw2 .lw2-bottom {
+  flex:0 0 auto;
+  display:flex;
+  flex-direction:column;
+  justify-content:flex-start;
+  height:calc(max(56px,calc(116 * var(--u))) + calc(30 * var(--u)) + max(16px,calc(34 * var(--u))));
+}
+
+html body main.pbw1-screen.lw2 .lw2-bottom > .pbw1-wait {
+  align-self:center;
+}
 
 html body main.pbw1-screen.lw2 .pbw1-actions {
   flex:0 0 auto !important;
@@ -686,7 +705,3 @@ html body main.pbw1-screen.lw2 .pbw1-reroll span { min-width:0; }
   html body main.pbw1-screen.lw2 .pbw1-wheel-zone::before { animation:none !important; }
 }
 
-/* Lettre tirée : deux boutons + éventuel message, on laisse un peu plus de place */
-html body main.pbw1-screen.lw2.is-drawn .pbw1-wheel-zone {
-  width:min(calc(720 * var(--u) + .5 * var(--x)), 96%, 520px, calc(var(--game-height, 100svh) - 375px)) !important;
-}
