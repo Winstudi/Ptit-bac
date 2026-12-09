@@ -334,7 +334,10 @@ async function play(cfg) {
   // Blocage : une salle avec des humains connectés doit avoir fini
   if (cfg.mode === "quick") {
     for (const h of humans) {
-      if (!h.gone && h.last && h.last.mode === "quick" && h.last.phase === "lobby" && clock.now() - T0 > 120_000) issues.push("recherche publique bloquée au salon (ni partie ni fermeture)");
+      // Bloquée = aucun nouvel état depuis 2 min (une recherche lancée juste avant
+      // la fin du scénario n'est pas un blocage).
+      const lastSeen = h.history.length ? h.history[h.history.length - 1].at : T0;
+      if (!h.gone && h.last && h.last.mode === "quick" && h.last.phase === "lobby" && clock.now() - T0 > 120_000 && clock.now() - lastSeen > 120_000) issues.push("recherche publique bloquée au salon (ni partie ni fermeture)");
     }
   }
   for (const h of finals) {
