@@ -188,22 +188,6 @@ async function checkDatabaseHealth(timeoutMs = 1500) {
   }
 }
 
-// Diagnostic temporaire (lot A) : renvoie au demandeur, et à lui seul, ce que
-// le serveur voit de SA connexion, pour choisir la source d'adresse IP fiable
-// derrière le proxy Render. Rien n'est journalisé ni conservé.
-app.get("/api/ip-check", (req, res) => {
-  const ipTools = require("./identity-client-ip.js");
-  res.setHeader("Cache-Control", "no-store");
-  const seen = ipTools.candidates({ headers: req.headers, address: req.socket?.remoteAddress || "" });
-  res.json({
-    ok: true,
-    render: !!process.env.RENDER,
-    source: ipTools.configuredSource() || "historique",
-    retenue: ipTools.clientIp({ headers: req.headers, address: req.socket?.remoteAddress || "" }),
-    vues: seen
-  });
-});
-
 app.get("/health", async (req, res) => {
   const database = await checkDatabaseHealth();
   const databaseRequired = IS_RENDER;
