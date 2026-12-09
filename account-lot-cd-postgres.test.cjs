@@ -203,7 +203,7 @@ test("lots C et D — PostgreSQL", { skip }, async t => {
     const a = await account("suppr");
     const friend = await account("ami");
     await q("INSERT INTO public.friendships(user_id,friend_id) VALUES($1,$2),($2,$1)", [a.userId, friend.userId]);
-    await q("INSERT INTO public.ptitbac_messages(sender_id,receiver_id,content) VALUES($1,$2,'salut')", [a.userId, friend.userId]);
+    await q("INSERT INTO public.ptitbac_messages(sender_id,receiver_id,content) VALUES($1,$2,'salut'),($2,$1,'coucou')", [a.userId, friend.userId]);
     await q("INSERT INTO public.economy_transactions(user_id,wallet_token,kind,coins_delta) VALUES($1,$2,'TEST',5)", [a.userId, a.walletToken]);
     const other = await auth.login({ email: a.email, password: PW });
     assert.equal((await data.requestDeletion({ userId: a.userId, sessionToken: a.sessionToken, password: "faux-mdp-123", kind: "account" })).code, "wrong_password");
@@ -228,9 +228,18 @@ test("lots C et D — PostgreSQL", { skip }, async t => {
     for (const [sql, label] of [
       ["SELECT count(*)::int n FROM public.ptitbac_accounts WHERE user_id=$1", "compte (e-mail, mot de passe)"],
       ["SELECT count(*)::int n FROM public.ptitbac_auth_sessions WHERE user_id=$1", "sessions"],
-      ["SELECT count(*)::int n FROM public.friendships WHERE user_id=$1 OR friend_id=$1", "amis"],
-      ["SELECT count(*)::int n FROM public.ptitbac_messages WHERE sender_id=$1 OR receiver_id=$1", "messages privés"]
+      ["SELECT count(*)::int n FROM public.friendships WHERE user_id=$1", "sa liste d'amis"]
     ]) assert.equal((await q(sql, [a.userId])).rows[0].n, 0, label);
+    // La conversation reste pour l'autre joueur, l'expéditeur est anonyme.
+    const conv = await q(
+      `SELECT m.content, u.username FROM public.ptitbac_messages m JOIN public.users u ON u.id=m.sender_id
+        WHERE m.sender_id=$1 AND m.receiver_id=$2`, [a.userId, friend.userId]);
+    assert.equal(conv.rowCount, 1, "message conservé pour l'autre joueur");
+    assert.equal(conv.rows[0].username, "Joueur supprimé");
+    const kept2 = await q("SELECT count(*)::int n FROM public.friendships WHERE user_id=$1 AND friend_id=$2", [friend.userId, a.userId]);
+    assert.equal(kept2.rows[0].n, 1, "l'autre joueur garde la conversation dans sa liste");
+    const exported = await data.exportData({ userId: a.userId });
+    assert.equal(exported.ok, false, "plus aucune donnée exportable pour le profil supprimé");
     const kept = await q("SELECT count(*)::int n FROM public.economy_transactions WHERE user_id=$1", [a.userId]);
     assert.equal(kept.rows[0].n, 1, "historique économique conservé (anonyme)");
     assert.equal((await auth.login({ email: a.email, password: PW })).ok, false);
@@ -269,6 +278,8 @@ test("lots C et D — PostgreSQL", { skip }, async t => {
     const installAccountAuth = require("./auth-hook.js");
     const io = { handlers: {}, on(e, h) { this.handlers[e] = h; } };
     installAccountAuth(io, { getPool: db.getPool, env: {} });
+    const io2 = { handlers: {}, on(e, h) { this.handlers[e] = h; } };
+    installAccountAuth(io2, { getPool: db.getPool, env: { PTITBAC_ACCOUNT_PURGE: "1" } });
     const socket = { id: "s-cd", data: {}, handshake: { headers: {} }, handlers: {}, on(e, h) { this.handlers[e] = h; }, emit() {} };
     io.handlers.connection(socket);
     const call = (e, p) => new Promise(res => socket.handlers[e](p, res));
@@ -278,13 +289,19 @@ test("lots C et D — PostgreSQL", { skip }, async t => {
     assert.ok(g.ok);
     assert.equal((await call("auth:passwordChange", { currentPassword: "a", newPassword: "b" })).code, "session_required", "invité : pas de mot de passe");
     assert.equal((await call("auth:devices", {})).devices.length, 1, "invité : ses appareils");
-    assert.equal((await call("auth:deleteRequest", {})).code, "confirmation_required");
-    assert.ok((await call("auth:deleteRequest", { confirm: true })).ok, "invité : suppression sans mot de passe");
-    assert.ok((await call("auth:deleteCancel", {})).ok);
+    assert.equal((await call("auth:deleteRequest", { confirm: true })).code, "deletion_unavailable", "suppression fermée tant que la tâche n'est pas active");
+    // Même joueur, serveur avec la tâche de suppression active.
+    const socket2 = { id: "s-cd2", data: { ...socket.data }, handshake: { headers: {} }, handlers: {}, on(e, h) { this.handlers[e] = h; }, emit() {} };
+    io2.handlers.connection(socket2);
+    const call2 = (e, p) => new Promise(res => socket2.handlers[e](p, res));
+    assert.equal((await call2("auth:deleteRequest", {})).code, "confirmation_required");
+    assert.ok((await call2("auth:deleteRequest", { confirm: true })).ok, "invité : suppression sans mot de passe");
+    assert.ok((await call2("auth:deleteCancel", {})).ok);
+    assert.equal((await call2("auth:features", {})).deletion, true);
     const exported = await call("auth:exportData", {});
     assert.ok(exported.ok && exported.data.profile.kind === "guest");
     const features = await call("auth:features", {});
-    assert.deepEqual([features.merge, features.email], [false, false]);
+    assert.deepEqual([features.merge, features.email, features.deletion], [false, false, false]);
   });
 
   await db.getPool().end?.();

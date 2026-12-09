@@ -216,10 +216,13 @@ function createAccountData({ getPool, env = process.env, invalidateWallet = () =
     await client.query(`DELETE FROM public.ptitbac_auth_sessions WHERE user_id=$1`, [userId]);
     await client.query(`DELETE FROM public.ptitbac_email_tokens WHERE user_id=$1`, [userId]);
     await client.query(`DELETE FROM public.ptitbac_accounts WHERE user_id=$1`, [userId]);
-    await client.query(`DELETE FROM public.friendships WHERE user_id=$1 OR friend_id=$1`, [userId]);
+    // Conversations privées : les messages des deux joueurs sont conservés pour
+    // l'autre participant, qui garde la conversation (son lien d'ami vers le
+    // profil supprimé reste). L'expéditeur supprimé n'apparaît plus que comme
+    // « Joueur supprimé » ; on ne peut plus lui écrire (chat-hook).
+    await client.query(`DELETE FROM public.friendships WHERE user_id=$1`, [userId]);
     await client.query(`DELETE FROM public.friend_requests WHERE sender_id=$1 OR receiver_id=$1`, [userId]);
-    await client.query(`DELETE FROM public.ptitbac_messages WHERE sender_id=$1 OR receiver_id=$1`, [userId]);
-    await client.query(`DELETE FROM public.ptitbac_chat_hidden WHERE user_id=$1 OR friend_id=$1`, [userId]);
+    await client.query(`DELETE FROM public.ptitbac_chat_hidden WHERE user_id=$1`, [userId]);
     await client.query(`DELETE FROM public.ptitbac_party_invites WHERE user_id=$1`, [userId]);
     await client.query(`DELETE FROM public.ptitbac_party_members WHERE user_id=$1`, [userId]);
     await client.query(`UPDATE public.ptitbac_feedback_reports SET player_name='', friend_code='' WHERE wallet_token=$1`, [W]);

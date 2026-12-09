@@ -467,7 +467,7 @@
   }
 
   let guestLoginConfirmed = false;
-  let accountFeatures = { merge:false, email:false };
+  let accountFeatures = { merge:false, email:false, deletion:false };
   let mergeBusy = false;
 
   // Fusion invité → compte existant : aperçu après authentification des deux
@@ -978,7 +978,7 @@
     setTimeout(resumeAccount, 0);
     emitAck("auth:features", {}, 8000).then(result => {
       if (result?.ok) {
-        accountFeatures = { merge: result.merge === true, email: result.email === true };
+        accountFeatures = { merge: result.merge === true, email: result.email === true, deletion: result.deletion === true };
         document.dispatchEvent(new CustomEvent("ptitbac:account-features", { detail:{ ...accountFeatures } }));
       }
     });

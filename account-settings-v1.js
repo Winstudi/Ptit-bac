@@ -97,11 +97,11 @@
     if (view === "guest") {
       slot.innerHTML = `
         ${deletion}
-        <p class="ptb-settings-hint">Un profil invité inactif pendant 12 mois est supprimé, après 30 jours de délai. Crée un compte pour ne rien perdre.</p>
+        ${features.deletion ? '<p class="ptb-settings-hint">Un profil invité inactif pendant 12 mois est supprimé, après 30 jours de délai. Crée un compte pour ne rien perdre.</p>' : ""}
         <div class="ptb-settings-links">
           <button class="ptb-account-link" id="ptbOpenDevices" type="button">Mes appareils</button>
           <button class="ptb-account-link" id="ptbOpenExport" type="button">Mes données</button>
-          ${state?.deletionScheduledFor ? "" : '<button class="ptb-account-link is-danger" id="ptbOpenDelete" type="button">Supprimer mon profil</button>'}
+          ${state?.deletionScheduledFor || !features.deletion ? "" : '<button class="ptb-account-link is-danger" id="ptbOpenDelete" type="button">Supprimer mon profil</button>'}
         </div>`;
     } else if (view === "account") {
       const verified = state?.emailVerified;
@@ -116,7 +116,7 @@
           ${features.email ? '<button class="ptb-settings-item" id="ptbOpenEmail" type="button">Changer l’adresse e-mail</button>' : ""}
           <button class="ptb-settings-item" id="ptbOpenDevices" type="button">Appareils connectés</button>
           <button class="ptb-settings-item" id="ptbOpenExport" type="button">Télécharger mes données</button>
-          ${state?.deletionScheduledFor ? "" : '<button class="ptb-settings-item is-danger" id="ptbOpenDelete" type="button">Supprimer mon compte</button>'}
+          ${state?.deletionScheduledFor || !features.deletion ? "" : '<button class="ptb-settings-item is-danger" id="ptbOpenDelete" type="button">Supprimer mon compte</button>'}
         </div>`;
     } else {
       return;
@@ -281,8 +281,8 @@
     const layer = screen(guest ? "Supprimer mon profil" : "Supprimer mon compte", `
       <div class="ptb-settings-text">
         <p>La suppression a lieu <strong>30 jours</strong> après ta demande. Pendant ce délai, tu peux l’annuler depuis cet écran.</p>
-        <p>Seront effacés : ${guest ? "" : "ton e-mail, ton mot de passe, "}tes appareils connectés, ton pseudo, ton code ami, tes amis et tes messages privés.</p>
-        <p>Restent conservés sans lien avec toi : l’historique des parties et des achats, et les signalements de modération.</p>
+        <p>Seront effacés : ${guest ? "" : "ton e-mail, ton mot de passe, "}tes appareils connectés, ton pseudo, ton code ami et ta liste d’amis.</p>
+        <p>Restent conservés sans lien avec toi : l’historique des parties et des achats, les signalements de modération, et tes messages privés, qui restent visibles par tes amis sous le nom « Joueur supprimé ».</p>
       </div>
       <form id="ptbDeleteForm" class="ptb-account-form">
         ${guest ? "" : field("ptbDeletePassword", "Mot de passe", "password", "current-password", 'maxlength="128"')}

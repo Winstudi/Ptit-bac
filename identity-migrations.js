@@ -93,6 +93,21 @@ async function runIdentityMigrations(pool) {
     )`);
   await pool.query(`CREATE INDEX IF NOT EXISTS ptitbac_email_tokens_user_idx ON public.ptitbac_email_tokens(user_id, purpose, created_at DESC)`);
 
+  // Fusion : progression de quêtes reprise d'un profil invité rattaché.
+  // Instantané des statistiques de l'invité par début de quête ; la quête
+  // affiche la meilleure progression (compte ou invité), jamais la somme.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS public.ptitbac_quest_progress_floors (
+      wallet_token text NOT NULL,
+      starts_at_ms bigint NOT NULL,
+      source_user_id uuid NOT NULL,
+      wins integer NOT NULL DEFAULT 0 CHECK (wins >= 0),
+      answers integer NOT NULL DEFAULT 0 CHECK (answers >= 0),
+      rerolls integer NOT NULL DEFAULT 0 CHECK (rerolls >= 0),
+      created_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (wallet_token, starts_at_ms, source_user_id)
+    )`);
+
   // Lot D — suppression de compte avec délai de grâce, invités inactifs.
   await pool.query(`ALTER TABLE public.users ADD COLUMN IF NOT EXISTS deletion_requested_at timestamptz`);
   await pool.query(`ALTER TABLE public.users ADD COLUMN IF NOT EXISTS deletion_scheduled_for timestamptz`);
@@ -117,6 +132,7 @@ async function rollbackIdentityMigrations(pool) {
     await client.query(`ALTER TABLE public.ptitbac_auth_sessions DROP COLUMN IF EXISTS user_id`);
     await client.query(`ALTER TABLE public.ptitbac_auth_sessions ALTER COLUMN account_id SET NOT NULL`);
     await client.query(`DROP TABLE IF EXISTS public.ptitbac_email_tokens`);
+    await client.query(`DROP TABLE IF EXISTS public.ptitbac_quest_progress_floors`);
     for (const column of ["deletion_requested_at", "deletion_scheduled_for", "deleted_at", "inactive_marked_at"]) {
       await client.query(`ALTER TABLE public.users DROP COLUMN IF EXISTS ${column}`);
     }

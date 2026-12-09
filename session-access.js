@@ -109,11 +109,13 @@ function createSessionAccess({ getPool = () => require("./db.js").getPool(), now
     const key = `guest:${token}`;
     if (cached(socket, key)) return true;
     const result = await db.query(`
-      SELECT u.admin_banned, EXISTS(SELECT 1 FROM public.ptitbac_accounts a
-                                    WHERE a.user_id=u.id) AS has_account
+      SELECT u.admin_banned, u.merged_into, u.deleted_at,
+             EXISTS(SELECT 1 FROM public.ptitbac_accounts a WHERE a.user_id=u.id) AS has_account
         FROM public.users u WHERE u.wallet_token=$1 LIMIT 1`, [token]);
     const row = result.rows[0];
-    const allowed = !row?.admin_banned && !row?.has_account;
+    // Profil invité rattaché à un compte ou supprimé : son ancien jeton ne sert
+    // plus (sinon les pièces archivées de l'invité resteraient dépensables).
+    const allowed = !row?.admin_banned && !row?.has_account && !row?.merged_into && !row?.deleted_at;
     if (allowed) remember(socket, key, token);
     else socket.data.accessCache = null;
     return allowed;

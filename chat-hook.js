@@ -307,6 +307,16 @@ async function areFriends(userId, friendId) {
   return Boolean(q.rowCount);
 }
 
+/** Profil supprimé (lot D) : sa conversation reste lisible, on ne lui écrit plus. */
+async function isDeletedUser(userId) {
+  try {
+    const q = await pool.query(`SELECT 1 FROM public.users WHERE id = $1 AND deleted_at IS NOT NULL LIMIT 1`, [userId]);
+    return Boolean(q.rowCount);
+  } catch {
+    return false; // colonne absente (base non migrée) : aucun profil supprimé
+  }
+}
+
 function safeUser(row) {
   return {
     id: row.id,
@@ -697,6 +707,9 @@ function installChat(io, { bombMembership = null, roomPolicy: policy = null } = 
         if (!content) return cb({ ok: false, error: "Écris un message." });
         if (!(await areFriends(me.id, friendId))) {
           return cb({ ok: false, error: "Tu peux écrire uniquement à tes amis." });
+        }
+        if (await isDeletedUser(friendId)) {
+          return cb({ ok: false, error: "Ce joueur a supprimé son compte." });
         }
 
         // Une nouvelle activité rend la conversation visible de nouveau.

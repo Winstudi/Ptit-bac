@@ -151,7 +151,7 @@ async function mergeData(client, { source, target, src, dst }) {
         WHERE s.wallet_token=$1 AND s.event_key LIKE 'game-xp:%'
           AND EXISTS (
             SELECT 1 FROM public.ptitbac_progression_events d
-             WHERE d.wallet_token=$2 AND d.event_key LIKE 'game-xp:%'
+             WHERE d.wallet_token=$2 AND (d.event_key LIKE 'game-xp:%' OR d.event_key LIKE 'merged-xp:%')
                AND split_part(d.event_key,':',2)=split_part(s.event_key,':',2)
                AND split_part(d.event_key,':',3)=split_part(s.event_key,':',3))`,
       [S, T]
@@ -168,19 +168,21 @@ async function mergeData(client, { source, target, src, dst }) {
          completed_games=EXCLUDED.completed_games, wins=EXCLUDED.wins, updated_at=now()`,
       [T, xp, trophies, games, wins]
     );
-    // Historique des parties distinctes recopié : la progression des quêtes suit.
+    // Historique des parties distinctes recopié sous « merged-xp: » : il sert à
+    // reconnaître une partie déjà comptée lors d'une fusion ultérieure, sans
+    // s'additionner à la progression des quêtes (reprise à part, au maximum).
     const copied = await client.query(
       `INSERT INTO public.ptitbac_progression_events
          (event_key,wallet_token,room_code,xp_delta,trophy_delta,before_total_xp,after_total_xp,
           before_trophies,after_trophies,before_level,after_level,rank,valid_answers,rounds,created_at)
-       SELECT 'game-xp:'||split_part(s.event_key,':',2)||':'||split_part(s.event_key,':',3)||':merge-'||$3,
+       SELECT 'merged-xp:'||split_part(s.event_key,':',2)||':'||split_part(s.event_key,':',3)||':'||$3,
               $2, s.room_code, s.xp_delta, s.trophy_delta, s.before_total_xp, s.after_total_xp,
               s.before_trophies, s.after_trophies, s.before_level, s.after_level, s.rank, s.valid_answers, s.rounds, s.created_at
          FROM public.ptitbac_progression_events s
         WHERE s.wallet_token=$1 AND s.event_key LIKE 'game-xp:%'
           AND NOT EXISTS (
             SELECT 1 FROM public.ptitbac_progression_events d
-             WHERE d.wallet_token=$2 AND d.event_key LIKE 'game-xp:%'
+             WHERE d.wallet_token=$2 AND (d.event_key LIKE 'game-xp:%' OR d.event_key LIKE 'merged-xp:%')
                AND split_part(d.event_key,':',2)=split_part(s.event_key,':',2)
                AND split_part(d.event_key,':',3)=split_part(s.event_key,':',3))
        ON CONFLICT(event_key) DO NOTHING`,
@@ -267,26 +269,33 @@ async function mergeData(client, { source, target, src, dst }) {
   });
 
   await step("quests", async () => {
-    // Quêtes attribuées : celles des rotations que le compte n'a pas encore.
-    await client.query(
+    // Les quêtes du jour sont les mêmes pour tous : on réunit les jours.
+    const assigned = await client.query(
       `INSERT INTO public.ptitbac_player_quests(wallet_token,rotation_key,quest_id,starts_at_ms,slot,created_at)
        SELECT $2, s.rotation_key, s.quest_id, s.starts_at_ms, s.slot, s.created_at
-         FROM public.ptitbac_player_quests s
-        WHERE s.wallet_token=$1
-          AND NOT EXISTS (SELECT 1 FROM public.ptitbac_player_quests d
-                           WHERE d.wallet_token=$2 AND d.rotation_key=s.rotation_key)
+         FROM public.ptitbac_player_quests s WHERE s.wallet_token=$1
        ON CONFLICT DO NOTHING`,
       [S, T]
     );
-    // Relances recopiées sans effet sur le solde : elles comptent pour les quêtes.
-    await client.query(
-      `INSERT INTO public.economy_transactions(user_id,wallet_token,kind,coins_delta,gems_delta,lives_delta,note,idempotency_key,created_at)
-       SELECT $3, $2, e.kind, 0, 0, 0, 'fusion de profil', 'merge:'||e.id::text, e.created_at
-         FROM public.economy_transactions e
-        WHERE e.wallet_token=$1 AND e.kind IN ('CATEGORY_REROLL','LETTER_REROLL')
-       ON CONFLICT(idempotency_key) DO NOTHING`,
-      [S, T, target]
+    // Progression de l'invité figée au moment de la fusion, par début de quête
+    // (mêmes règles que quests-service : parties gagnées, réponses, relances).
+    const floors = await client.query(
+      `INSERT INTO public.ptitbac_quest_progress_floors(wallet_token,starts_at_ms,source_user_id,wins,answers,rerolls)
+       SELECT $2, q.start_ms, $3,
+              (SELECT COUNT(*) FROM public.ptitbac_progression_events e
+                WHERE e.wallet_token=$1 AND e.event_key LIKE 'game-xp:%' AND e.rank=1
+                  AND e.created_at>=to_timestamp(q.start_ms::double precision/1000.0))::int,
+              (SELECT COALESCE(SUM(e.valid_answers),0) FROM public.ptitbac_progression_events e
+                WHERE e.wallet_token=$1 AND e.event_key LIKE 'game-xp:%'
+                  AND e.created_at>=to_timestamp(q.start_ms::double precision/1000.0))::int,
+              (SELECT COUNT(*) FROM public.economy_transactions x
+                WHERE x.wallet_token=$1 AND x.kind IN ('CATEGORY_REROLL','LETTER_REROLL')
+                  AND x.created_at>=to_timestamp(q.start_ms::double precision/1000.0))::int
+         FROM (SELECT DISTINCT starts_at_ms AS start_ms FROM public.ptitbac_player_quests WHERE wallet_token=$1) q
+       ON CONFLICT DO NOTHING`,
+      [S, T, source]
     );
+    summary.quests = { daysAdded: assigned.rowCount || 0, progressKept: floors.rowCount || 0 };
   });
 
   await step("rewards", async () => {
@@ -302,10 +311,16 @@ async function mergeData(client, { source, target, src, dst }) {
        SELECT $2, rotation_key, quest_id, xp_reward, claimed_at FROM public.ptitbac_quest_claims WHERE wallet_token=$1
        ON CONFLICT DO NOTHING`, [S, T]);
     counts.quests = quest.rowCount || 0;
+    // Coffres de quêtes : chaque coffre reçu reste compté (numéros à la suite),
+    // sinon les quêtes réunies débloqueraient un coffre déjà reçu par l'invité.
     const chest = await client.query(
       `INSERT INTO public.ptitbac_quest_chest_claims(wallet_token,cycle_no,reward_result,claimed_at)
-       SELECT $2, cycle_no, reward_result, claimed_at FROM public.ptitbac_quest_chest_claims WHERE wallet_token=$1
-       ON CONFLICT DO NOTHING`, [S, T]);
+       SELECT $2,
+              (SELECT COALESCE(MAX(cycle_no),0) FROM public.ptitbac_quest_chest_claims WHERE wallet_token=$2)
+                + ROW_NUMBER() OVER (ORDER BY s.cycle_no),
+              s.reward_result || jsonb_build_object('mergedFrom', $3::text), s.claimed_at
+         FROM public.ptitbac_quest_chest_claims s WHERE s.wallet_token=$1
+       ON CONFLICT DO NOTHING`, [S, T, source]);
     counts.questChests = chest.rowCount || 0;
     const chests = await client.query(
       `INSERT INTO public.ptitbac_reward_claims(wallet_token,claim_key,chest_type,star_state,result,created_at)

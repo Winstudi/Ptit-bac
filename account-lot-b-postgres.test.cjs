@@ -168,8 +168,10 @@ test("lot B — PostgreSQL", { skip }, async t => {
     assert.equal(Number(p.trophies), 4 + (7 - 3));
     const lives = await q("SELECT lives FROM public.users WHERE id=$1", [a.account.userId]);
     assert.equal(Number(lives.rows[0].lives), 5, "vies : maximum, plafonné à 5");
-    const events = await q("SELECT count(*)::int n FROM public.ptitbac_progression_events WHERE wallet_token=$1 AND event_key LIKE 'game-xp:%'", [T]);
-    assert.equal(events.rows[0].n, 3, "parties distinctes recopiées pour les quêtes");
+    const events = await q("SELECT count(*)::int n FROM public.ptitbac_progression_events WHERE wallet_token=$1 AND event_key LIKE 'merged-xp:%'", [T]);
+    assert.equal(events.rows[0].n, 2, "parties distinctes de l'invité gardées en historique");
+    const own = await q("SELECT count(*)::int n FROM public.ptitbac_progression_events WHERE wallet_token=$1 AND event_key LIKE 'game-xp:%'", [T]);
+    assert.equal(own.rows[0].n, 1, "l'historique recopié ne compte pas comme parties du compte pour les quêtes");
     const guestWallet = await q("SELECT coins FROM public.ptitbac_wallets WHERE token=$1", [S]);
     assert.equal(Number(guestWallet.rows[0].coins), 500, "données invité conservées");
   });
@@ -197,8 +199,77 @@ test("lot B — PostgreSQL", { skip }, async t => {
     }
     const items = await q("SELECT item_key FROM public.ptitbac_shop_purchases WHERE wallet_token=$1 ORDER BY item_key", [T]);
     assert.deepEqual(items.rows.map(x => x.item_key), ["frame:or", "tag:roi"], "objet acheté des deux côtés : un seul achat");
-    const quests = await q("SELECT rotation_key, quest_id FROM public.ptitbac_player_quests WHERE wallet_token=$1 ORDER BY rotation_key", [T]);
-    assert.deepEqual(quests.rows.map(x => x.rotation_key + ":" + x.quest_id), ["R1:q1", "R2:q9"], "quêtes du compte gardées, rotation manquante ajoutée");
+    const quests = await q("SELECT rotation_key, quest_id FROM public.ptitbac_player_quests WHERE wallet_token=$1 ORDER BY rotation_key, quest_id", [T]);
+    assert.deepEqual(quests.rows.map(x => x.rotation_key + ":" + x.quest_id), ["R1:q1", "R2:q2", "R2:q9"], "quêtes des deux profils réunies");
+  });
+
+  const questsService = () => require("./quests-service.js").createQuestsService({ getPool: db.getPool, ensureSchema: async () => {} });
+  const reroll = (wallet, n) => q(
+    `INSERT INTO public.economy_transactions(wallet_token,kind) SELECT $1,'LETTER_REROLL' FROM generate_series(1,$2::int)`, [wallet, n]);
+
+  await t.test("quêtes : meilleure progression, quêtes terminées gardées, aucune XP en double", async () => {
+    const { g, a, S, T } = await pair("quetes");
+    const qs = questsService();
+    await qs.status(S); await qs.status(T); // quêtes du jour attribuées aux deux profils
+    // L'invité termine toutes ses quêtes et les réclame ; le compte a peu joué.
+    for (let i = 0; i < 10; i++) await ev(`game-xp:Q${i}:s${uid()}:p1`, S, 1);
+    await q("UPDATE public.ptitbac_progression_events SET valid_answers=20 WHERE wallet_token=$1", [S]);
+    await reroll(S, 10);
+    await ev(`game-xp:QT:s${uid()}:p1`, T, 1);
+    const claimed = await qs.claimCompletedQuests(S);
+    assert.ok(claimed.claimedQuestIds.length >= 1, "l'invité a réclamé ses quêtes");
+    const before = await qs.status(T);
+    const xpBefore = Number((await q("SELECT total_xp FROM public.ptitbac_progression WHERE wallet_token=$1", [S])).rows[0]?.total_xp || 0);
+
+    assert.ok((await merge.merge({ sourceUserId: g.account.userId, targetUserId: a.account.userId })).ok);
+    const after = await qs.status(T);
+    const today = after.quests.filter(x => x.rotationKey === after.rotationKey);
+    assert.ok(today.length >= 3);
+    for (const quest of today) {
+      const old = before.quests.find(x => x.id === quest.id);
+      assert.ok(quest.progress >= (old?.progress || 0), `${quest.questId} jamais remise à zéro`);
+      assert.equal(quest.completed, true, `${quest.questId} terminée chez l'invité, terminée sur le compte`);
+      assert.equal(quest.claimed, true, `${quest.questId} réclamée chez l'invité`);
+    }
+    const again = await qs.claimCompletedQuests(T);
+    assert.equal(again.gainedXp, 0, "aucune XP en double");
+    for (const quest of today) {
+      const r = await qs.claimQuest(T, quest.id);
+      assert.equal(r.gainedXp, 0);
+      assert.equal(r.duplicate, true);
+    }
+    const xpAfter = Number((await q("SELECT total_xp FROM public.ptitbac_progression WHERE wallet_token=$1", [T])).rows[0].total_xp);
+    assert.equal(xpAfter, Math.max(xpBefore, 10), "XP = maximum des deux profils, rien de plus");
+  });
+
+  await t.test("quêtes : progressions non additionnées (maximum par quête)", async () => {
+    const { g, a, S, T } = await pair("max-quete");
+    const qs = questsService();
+    await qs.status(S); await qs.status(T);
+    // 1 victoire de chaque côté, dans des parties différentes.
+    await ev(`game-xp:M1:s${uid()}:p1`, S, 1);
+    await ev(`game-xp:M2:s${uid()}:p1`, T, 1);
+    const sBefore = await qs.status(S);
+    assert.ok((await merge.merge({ sourceUserId: g.account.userId, targetUserId: a.account.userId })).ok);
+    const after = await qs.status(T);
+    for (const quest of after.quests.filter(x => x.kind === "wins" && x.rotationKey === after.rotationKey)) {
+      const src = sBefore.quests.find(x => x.id === quest.id);
+      assert.equal(quest.progress, Math.max(1, src.progress), "meilleure progression, pas la somme");
+    }
+  });
+
+  await t.test("coffres de quêtes : un coffre reçu par l'invité n'est pas rendu à nouveau", async () => {
+    const { g, a, S, T } = await pair("coffre");
+    const claim = (w, rot) => q("INSERT INTO public.ptitbac_quest_claims(wallet_token,rotation_key,quest_id,xp_reward) VALUES($1,$2,'q',10)", [w, rot]);
+    for (const r of ["a1", "a2", "a3", "a4"]) await claim(S, r);
+    for (const r of ["b1", "b2", "b3", "b4"]) await claim(T, r);
+    await q("INSERT INTO public.ptitbac_quest_chest_claims(wallet_token,cycle_no) VALUES($1,1),($2,1)", [S, T]);
+    const qs = questsService();
+    assert.ok((await merge.merge({ sourceUserId: g.account.userId, targetUserId: a.account.userId })).ok);
+    const chest = (await qs.status(T)).chest;
+    assert.equal(chest.totalValidated, 8);
+    assert.equal(chest.claimedChests, 2, "les deux coffres reçus sont comptés");
+    assert.equal(chest.claimable, false, "aucun coffre de plus");
   });
 
   await t.test("fusion : simultanée → une seule, sessions invité fermées, jamais deux fois", async () => {
@@ -214,6 +285,11 @@ test("lot B — PostgreSQL", { skip }, async t => {
     assert.equal((await auth.resume({ sessionToken: g.account.sessionToken })).ok, false, "session invité fermée");
     assert.equal((await auth.legacyGuest({ walletToken: S })).ok, false, "ancien jeton invité refusé");
     assert.equal((await merge.merge({ sourceUserId: g.account.userId, targetUserId: a.account.userId })).code, "already_merged");
+    // Ancien accès par jeton de portefeuille (clients non migrés) : refusé aussi.
+    const access = require("./session-access.js").createSessionAccess({ getPool: db.getPool });
+    const oldSocket = { data: {} };
+    assert.equal(await access.authorize(oldSocket, "wallet:init", { token: S }), false, "pièces archivées de l'invité non dépensables");
+    void T;
   });
 
   await t.test("fusion : refus compte → compte, invité → invité, profil suspendu", async () => {

@@ -311,6 +311,31 @@ function createQuestsService({
     };
   }
 
+  /**
+   * Progression reprise d'un profil invité rattaché (fusion) : instantané de
+   * ses statistiques par début de quête. Table absente (ancienne base) : rien.
+   */
+  async function progressFloors(walletToken, starts) {
+    const result = new Map();
+    if (!starts.length) return result;
+    try {
+      const pool = await db();
+      const q = await pool.query(
+        `SELECT starts_at_ms, wins, answers, rerolls
+           FROM public.ptitbac_quest_progress_floors
+          WHERE wallet_token=$1 AND starts_at_ms = ANY($2::bigint[])`,
+        [walletToken, starts]
+      );
+      for (const row of q.rows || []) {
+        const start = Number(row.starts_at_ms);
+        const list = result.get(start) || [];
+        list.push({ wins:Number(row.wins) || 0, answers:Number(row.answers) || 0, rerolls:Number(row.rerolls) || 0 });
+        result.set(start, list);
+      }
+    } catch {}
+    return result;
+  }
+
   function progressForQuest(quest, stats) {
     return Math.max(
       0,
@@ -337,7 +362,10 @@ function createQuestsService({
     const uniqueStarts = [...new Set(
       rows.map(row => Math.max(0, Number(row.starts_at_ms) || 0)).filter(Boolean)
     )];
-    const statsByStart = await statsForStarts(token, uniqueStarts);
+    const [statsByStart, floorsByStart] = await Promise.all([
+      statsForStarts(token, uniqueStarts),
+      progressFloors(token, uniqueStarts)
+    ]);
 
     const quests = rows
       .map(row => {
@@ -347,7 +375,11 @@ function createQuestsService({
         const rotationKey = String(row.rotation_key || "");
         const startsAt = Math.max(0, Number(row.starts_at_ms) || 0);
         const instanceId = questInstanceId(rotationKey, template.id);
-        const progress = progressForQuest(template, statsByStart.get(startsAt) || {});
+        // Meilleure progression entre ce profil et un profil invité rattaché.
+        const progress = Math.max(
+          progressForQuest(template, statsByStart.get(startsAt) || {}),
+          ...(floorsByStart.get(startsAt) || []).map(floor => progressForQuest(template, floor))
+        );
 
         return {
           ...template,
@@ -503,6 +535,17 @@ function createQuestsService({
         LIMIT 1`,
       [token, quest.rotationKey, quest.questId]
     );
+
+    // Déjà réclamée (ici ou sur un profil invité rattaché) : aucune nouvelle XP.
+    if (existing.rowCount || quest.claimed) {
+      return {
+        duplicate:true,
+        questId:quest.id,
+        gainedXp:0,
+        progression:null,
+        status:current
+      };
+    }
 
     const tokenHash = crypto
       .createHash("sha256")

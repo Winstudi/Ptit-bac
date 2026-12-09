@@ -221,6 +221,9 @@ function installAccountAuth(io, options = {}) {
       if (missing) return missing;
       const key = `user:${socket.data.accountUserId}`;
       if (loginGuard.blockedFor(key)) return { ok:false, code:"too_many_attempts", error:"Trop d’essais. Réessaie plus tard." };
+      if (!require("./identity/account-data.js").purgeEnabled(options.env || process.env)) {
+        return { ok:false, code:"deletion_unavailable", error:"La suppression de compte n’est pas encore disponible. Contacte-nous depuis le jeu." };
+      }
       if (payload.confirm !== true) return { ok:false, code:"confirmation_required", error:"Confirme la suppression." };
       const result = await accountData.requestDeletion({
         userId: socket.data.accountUserId,
@@ -237,7 +240,14 @@ function installAccountAuth(io, options = {}) {
     // Fonctions de compte disponibles sur ce serveur (le client n'affiche que celles-ci).
     socket.on("auth:features", (_payload, ack) => {
       const mail = (() => { try { return require("./identity/mailer.js").mailerStatus(options.env || process.env); } catch { return { enabled:false }; } })();
-      reply(ack, { ok:true, merge: mergeEnabled(options.env || process.env), email: !!mail.enabled });
+      const { purgeEnabled } = require("./identity/account-data.js");
+      reply(ack, {
+        ok:true,
+        merge: mergeEnabled(options.env || process.env),
+        email: !!mail.enabled,
+        // Suppression proposée seulement si la tâche qui l'exécute est active.
+        deletion: purgeEnabled(options.env || process.env)
+      });
     });
 
     // Fusion invité → compte existant, étape 1 : les deux profils s'authentifient.
