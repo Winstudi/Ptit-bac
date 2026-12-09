@@ -77,6 +77,27 @@ const EVENT_POLICIES = Object.freeze({
     message: "Trop de tentatives de connexion. Réessaie plus tard."
   }),
 
+  "auth:guest": Object.freeze({
+    limit: 10,
+    windowMs: 10 * 60_000,
+    scope: "network",
+    message: "Trop de profils invités créés. Réessaie plus tard."
+  }),
+
+  "auth:legacyGuest": Object.freeze({
+    limit: 20,
+    windowMs: 10 * 60_000,
+    scope: "network",
+    message: "Trop de tentatives. Réessaie plus tard."
+  }),
+
+  "auth:upgrade": Object.freeze({
+    limit: 5,
+    windowMs: 15 * 60_000,
+    scope: "network",
+    message: "Trop de créations de compte. Réessaie plus tard."
+  }),
+
   "auth:resume": Object.freeze({
     limit: 30,
     windowMs: 60_000,

@@ -714,6 +714,8 @@ async function runDatabaseMigrations(pool) {
     PRIMARY KEY(party_id, user_id)
   )`);
 
+  // Identité permanente des joueurs (refonte du compte, lot B).
+  await require("./identity-migrations.js").runIdentityMigrations(pool);
 }
 
 module.exports = {

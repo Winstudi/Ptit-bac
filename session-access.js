@@ -2,7 +2,7 @@
 const { hashSessionToken, validSessionToken } = require("./account-auth.js");
 const { validWalletToken: validWallet } = require("./identity-validators.js");
 
-const AUTH_ENTRY_EVENTS = new Set(["auth:register", "auth:login", "auth:resume", "auth:logout"]);
+const AUTH_ENTRY_EVENTS = new Set(["auth:register", "auth:login", "auth:resume", "auth:logout", "auth:guest", "auth:legacyGuest"]);
 // Une vérification réussie reste valable 30 s pour ce socket : on évite une
 // requête PostgreSQL par événement (frappe en Bombe, réponses…). Une
 // révocation (déconnexion, suspension) invalide ce cache immédiatement.
@@ -25,8 +25,9 @@ function invalidateWallet(token, at = Date.now()) {
  * Seul point qui rattache un compte à un socket (connexion, inscription,
  * reprise de session, poignée de main Socket.IO).
  */
-function bindAccountSocket(socket, { userId, walletToken, sessionToken, isAdmin = false, email } = {}) {
+function bindAccountSocket(socket, { userId, walletToken, sessionToken, isAdmin = false, email, kind = "account" } = {}) {
   socket.data.authInvalidated = false;
+  socket.data.sessionKind = kind === "guest" ? "guest" : "account";
   socket.data.accountUserId = String(userId || "");
   socket.data.accountWalletToken = String(walletToken || "");
   socket.data.walletToken = String(walletToken || "");
@@ -42,21 +43,21 @@ function createSessionAccess({ getPool = () => require("./db.js").getPool(), now
   async function sessionIdentity(raw) {
     const db = getPool();
     if (!db || !validSessionToken(raw)) return null;
+    // Une session par appareil : invité (sans compte) ou compte.
     const result = await db.query(`
-      SELECT a.user_id, u.wallet_token, u.admin_banned,
+      SELECT u.id AS user_id, u.wallet_token, u.admin_banned, u.merged_into, s.kind AS session_kind,
              EXISTS(SELECT 1 FROM public.ptitbac_admin_owner o
                     WHERE o.singleton=true AND o.wallet_token=u.wallet_token) AS is_admin
         FROM public.ptitbac_auth_sessions s
-        JOIN public.ptitbac_accounts a ON a.id=s.account_id
-        JOIN public.users u ON u.id=a.user_id
+        JOIN public.users u ON u.id=s.user_id
        WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now()
        LIMIT 1`, [hashSessionToken(raw)]);
     const row = result.rows[0];
-    return row && !row.admin_banned ? row : null;
+    return row && !row.admin_banned && !row.merged_into ? row : null;
   }
 
   function bind(socket, row, raw) {
-    bindAccountSocket(socket, { userId: row.user_id, walletToken: row.wallet_token, sessionToken: raw, isAdmin: row.is_admin === true });
+    bindAccountSocket(socket, { userId: row.user_id, walletToken: row.wallet_token, sessionToken: raw, isAdmin: row.is_admin === true && row.session_kind !== "guest", kind: row.session_kind });
   }
 
   function cached(socket, key) {

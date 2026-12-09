@@ -6,6 +6,8 @@
   const IDENTITY_EPOCH_KEY = "ptitbac_identity_epoch";
   const IDENTITY_EPOCH = "accounts-v1-cleanstart-20260916";
   const PROFILE_SETUP_PENDING_KEY = "ptitbac_profile_setup_pending";
+  // Profil invité gardé sur l'appareil quand on se connecte à un autre compte.
+  const SAVED_GUEST_KEY = "ptitbac_saved_guest_profile";
   const PROFILE_SETUP_AVATARS = Object.freeze([
     "/a1.webp",
     "/a2.webp",
@@ -60,6 +62,15 @@
 
   function isGuestMode() {
     return localStorage.getItem(GUEST_MODE_KEY) === "1";
+  }
+
+  /** Invité (avec ou sans session d'appareil). */
+  function isGuestPlayer() {
+    return accountState ? accountState.kind === "guest" : isGuestMode();
+  }
+
+  function savedGuestProfile() {
+    try { return JSON.parse(localStorage.getItem(SAVED_GUEST_KEY) || "null"); } catch { return null; }
   }
 
   function profileSetupPending() {
@@ -187,8 +198,10 @@
         </label>
         <button class="ptb-account-primary" type="submit">Se connecter</button>
       </form>
-      <button class="ptb-account-guest" id="ptbContinueGuest" type="button">Continuer en invité</button>
-      <small class="ptb-account-note">Ton compte servira à retrouver ton profil, tes pièces, gemmes, vies et ta progression sur un autre appareil.</small>`;
+      ${isGuestPlayer()
+        ? '<small class="ptb-account-note">Tu joues en invité. Pour garder ta progression, crée plutôt un compte avec ce profil.</small>'
+        : `<button class="ptb-account-guest" id="ptbContinueGuest" type="button">Continuer en invité</button>
+      <small class="ptb-account-note">Ton compte servira à retrouver ton profil, tes pièces, gemmes, vies et ta progression sur un autre appareil.</small>`}`;
   }
 
   function registerContent() {
@@ -212,8 +225,10 @@
         </label>
         <button class="ptb-account-primary" type="submit">Créer mon compte</button>
       </form>
-      <button class="ptb-account-guest" id="ptbContinueGuest" type="button">Continuer en invité</button>
-      <small class="ptb-account-note">Ton pseudo et ton avatar seront choisis juste après.</small>`;
+      ${isGuestPlayer()
+        ? '<small class="ptb-account-note">Ton profil invité devient ton compte : pseudo, niveau, pièces, gemmes, objets et amis sont conservés.</small>'
+        : `<button class="ptb-account-guest" id="ptbContinueGuest" type="button">Continuer en invité</button>
+      <small class="ptb-account-note">Ton pseudo et ton avatar seront choisis juste après.</small>`}`;
   }
 
   function profileSetupContent() {
@@ -299,6 +314,7 @@
         <span>✓ Portefeuille lié au compte</span>
         <span>✓ Session restaurable</span>
       </div>
+      ${savedGuestProfile() ? '<button class="ptb-account-secondary" id="ptbBackToGuest" type="button">Revenir à mon profil invité</button>' : ""}
       <button class="ptb-account-secondary" id="ptbAccountLogout" type="button">Se déconnecter</button>`;
   }
 
@@ -343,6 +359,19 @@
 
       if (currentWalletToken()) {
         finishGuest(true);
+      } else if (socket?.connected) {
+        // Nouvel invité : joueur permanent + session d'appareil côté serveur.
+        setBusy(true);
+        emitAck("auth:guest", {}, 12000).then(result => {
+          if (result?.ok && saveAccount(result)) {
+            switchToAccountWallet(result.account);
+            finishGuest(true);
+            return;
+          }
+          // Serveur sans base (développement) : ancien portefeuille local.
+          if (typeof initWallet === "function") initWallet(finishGuest);
+          else finishGuest(false);
+        });
       } else if (typeof initWallet === "function" && socket?.connected) {
         setBusy(true);
         initWallet(finishGuest);
@@ -373,6 +402,9 @@
     document.getElementById("ptbRegisterForm")?.addEventListener("submit", handleRegister);
     document.getElementById("ptbProfileSetupForm")?.addEventListener("submit", handleProfileSetup);
     document.getElementById("ptbAccountLogout")?.addEventListener("click", handleLogout);
+    document.getElementById("ptbBackToGuest")?.addEventListener("click", handleBackToGuest);
+    document.getElementById("ptbConfirmLogin")?.addEventListener("click", () => { guestLoginConfirmed = true; document.getElementById("ptbLoginForm")?.requestSubmit(); });
+    document.getElementById("ptbUpgradeInstead")?.addEventListener("click", () => renderGate("register", { required:gateRequired }));
   }
 
   function emitAck(event, payload, timeoutMs = 12000) {
@@ -396,9 +428,12 @@
     if (!account?.sessionToken || !account?.walletToken) return false;
 
     localStorage.setItem(ACCOUNT_SESSION_KEY, account.sessionToken);
-    localStorage.removeItem(GUEST_MODE_KEY);
-    localStorage.setItem("petitbac_profile_name", String(account.username || "Joueur"));
-    localStorage.setItem("petitbac_profile_icon", String(account.avatar || "/a1.webp"));
+    if (account.kind === "guest") localStorage.setItem(GUEST_MODE_KEY, "1");
+    else localStorage.removeItem(GUEST_MODE_KEY);
+    if (account.kind !== "guest" || account.profileCompleted !== false) {
+      localStorage.setItem("petitbac_profile_name", String(account.username || "Joueur"));
+      localStorage.setItem("petitbac_profile_icon", String(account.avatar || "/a1.webp"));
+    }
     if (account.friendCode) localStorage.setItem("petitbac_friendCode", String(account.friendCode));
 
     if (account.profileCompleted === false) markProfileSetupPending();
@@ -428,9 +463,29 @@
     setTimeout(() => socket.connect(), 0);
   }
 
+  let guestLoginConfirmed = false;
+
   async function handleLogin(event) {
     event.preventDefault();
     if (authBusy) return;
+
+    // Un invité qui se connecte à un autre compte ne l'y ajoute pas : on le
+    // prévient, et son profil invité reste sur l'appareil pour y revenir.
+    if (isGuestPlayer() && currentWalletToken() && !guestLoginConfirmed) {
+      setMessage("");
+      const box = document.getElementById("ptbGuestLoginWarning");
+      if (!box) {
+        document.getElementById("ptbLoginForm")?.insertAdjacentHTML("afterend", `
+          <div class="ptb-account-note" id="ptbGuestLoginWarning" role="alert" style="display:grid;gap:8px">
+            <p>Ta progression invité ne sera pas ajoutée à ce compte. Elle reste sur cet appareil : tu pourras y revenir depuis « Mon compte ».</p>
+            <button class="ptb-account-primary" id="ptbUpgradeInstead" type="button">Créer un compte avec ce profil</button>
+            <button class="ptb-account-secondary" id="ptbConfirmLogin" type="button">Me connecter quand même</button>
+          </div>`);
+        document.getElementById("ptbConfirmLogin")?.addEventListener("click", () => { guestLoginConfirmed = true; document.getElementById("ptbLoginForm")?.requestSubmit(); });
+        document.getElementById("ptbUpgradeInstead")?.addEventListener("click", () => renderGate("register", { required:gateRequired }));
+      }
+      return;
+    }
 
     setBusy(true);
     setMessage("Connexion…");
@@ -439,11 +494,20 @@
       password: document.getElementById("ptbLoginPassword")?.value || ""
     });
 
-    if (!result?.ok || !saveAccount(result)) {
+    if (!result?.ok || !result.account?.sessionToken) {
       setBusy(false);
       setMessage(result?.error || "Connexion impossible.", "error");
       return;
     }
+    if (isGuestPlayer() && currentWalletToken()) {
+      localStorage.setItem(SAVED_GUEST_KEY, JSON.stringify({
+        sessionToken: accountSessionToken(),
+        walletToken: currentWalletToken(),
+        name: String(localStorage.getItem("petitbac_profile_name") || "")
+      }));
+    }
+    guestLoginConfirmed = false;
+    saveAccount(result);
 
     setMessage("Compte connecté.", "success");
     switchToAccountWallet(result.account);
@@ -462,6 +526,26 @@
 
     setBusy(true);
     setMessage("Création du compte…");
+
+    // Invité : son profil devient le compte, aucune donnée ne bouge.
+    if (isGuestPlayer() && accountState?.userId) {
+      const upgraded = await emitAck("auth:upgrade", {
+        email: document.getElementById("ptbRegisterEmail")?.value || "",
+        password
+      }, 15000);
+      setBusy(false);
+      if (!upgraded?.ok || !saveAccount(upgraded)) {
+        setMessage(upgraded?.error || "Création impossible.", "error");
+        return;
+      }
+      setMessage("Compte créé. Ta progression est conservée.", "success");
+      closeGate();
+      announceIdentityChange("guest-upgraded", { force:true });
+      enhanceHome();
+      try { toast("Compte créé. Ta progression est conservée."); } catch {}
+      return;
+    }
+
     const result = await emitAck("auth:register", {
       username:"Joueur",
       email: document.getElementById("ptbRegisterEmail")?.value || "",
@@ -510,6 +594,7 @@
     let completionResult = null;
 
     if (accountState?.userId) {
+      // Invité avec session comme compte : profil enregistré par le serveur.
       completionResult = await emitAck("auth:completeProfile", {
         username:name,
         avatar
@@ -651,10 +736,58 @@
     }, delay);
   }
 
+  /**
+   * Ancien invité (jeton de portefeuille seul) : obtient une session d'appareil,
+   * une seule fois, sans perdre sa progression. Le jeton n'est jamais effacé.
+   */
+  let legacyExchangeRunning = false;
+  async function exchangeLegacyGuest() {
+    if (legacyExchangeRunning || accountSessionToken()) return;
+    legacyExchangeRunning = true;
+    try {
+      const result = await emitAck("auth:legacyGuest", {
+        walletToken: currentWalletToken(),
+        username: localStorage.getItem("petitbac_profile_name") || "",
+        avatar: localStorage.getItem("petitbac_profile_icon") || ""
+      }, 12000);
+      if (result?.ok && saveAccount(result)) {
+        announceIdentityChange("guest-session");
+        if (profileSetupPending()) renderGate("profileSetup", { required:true });
+        return;
+      }
+      if (result?.code === "account_wallet") {
+        renderGate("login", { required:true });
+        setMessage("Ce profil appartient à un compte. Connecte-toi.", "error");
+      }
+      // Autres cas (panne, ancien serveur) : l'accès par portefeuille reste valable.
+      if (profileSetupPending()) renderGate("profileSetup", { required:true });
+    } finally {
+      legacyExchangeRunning = false;
+    }
+  }
+
+  /** Quitte le compte et revient au profil invité gardé sur l'appareil. */
+  async function handleBackToGuest() {
+    const saved = savedGuestProfile();
+    if (!saved || authBusy) return;
+    setBusy(true);
+    const token = accountSessionToken();
+    if (token && socket.connected) await emitAck("auth:logout", { sessionToken:token }, 8000);
+    localStorage.removeItem(SAVED_GUEST_KEY);
+    if (saved.sessionToken) localStorage.setItem(ACCOUNT_SESSION_KEY, saved.sessionToken);
+    else localStorage.removeItem(ACCOUNT_SESSION_KEY);
+    localStorage.setItem(GUEST_MODE_KEY, "1");
+    if (saved.walletToken) localStorage.setItem("petitbac_walletToken", saved.walletToken);
+    if (saved.name) localStorage.setItem("petitbac_profile_name", saved.name);
+    clearPlayerCaches();
+    location.reload();
+  }
+
   async function resumeAccount() {
     const token = accountSessionToken();
     if (!token) {
       if (!isGuestMode()) renderGate("login", { required:true });
+      else if (currentWalletToken()) await exchangeLegacyGuest();
       else if (profileSetupPending()) renderGate("profileSetup", { required:true });
       return;
     }
@@ -710,7 +843,7 @@
     button.className = "ptb-home-account-entry";
     button.innerHTML = `
       <span class="ptb-home-account-icon" aria-hidden="true">👤</span>
-      <span>${accountState ? "Mon compte" : "Compte"}</span>`;
+      <span>${accountState?.kind === "account" ? "Mon compte" : "Compte"}</span>`;
 
     const settings = document.getElementById("homeSettings");
     if (settings?.parentNode === menu) settings.after(button);
@@ -718,7 +851,7 @@
 
     button.addEventListener("click", () => {
       document.getElementById("homeMenu")?.setAttribute("hidden", "");
-      renderGate(accountState ? "account" : "login", { required:false });
+      renderGate(accountState?.kind === "account" ? "account" : isGuestPlayer() ? "register" : "login", { required:false });
     });
   }
 
@@ -731,6 +864,14 @@
   }
 
   function handleExpiredSession() {
+    if (isGuestMode() && currentWalletToken()) {
+      // Session d'invité expirée : on garde le portefeuille et on redemande une session.
+      localStorage.removeItem(ACCOUNT_SESSION_KEY);
+      accountState = null;
+      socket.disconnect();
+      socket.connect();
+      return;
+    }
     localStorage.removeItem(ACCOUNT_SESSION_KEY);
     localStorage.removeItem("petitbac_walletToken");
     localStorage.removeItem("petitbac_walletBalance");
@@ -785,7 +926,7 @@
 
   window.PtitBacAccount = {
     open() {
-      renderGate(accountState ? "account" : "login", { required:false });
+      renderGate(accountState?.kind === "account" ? "account" : isGuestPlayer() ? "register" : "login", { required:false });
     },
     state() {
       return accountState ? { ...accountState } : null;

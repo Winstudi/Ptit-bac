@@ -1,7 +1,7 @@
 "use strict";
 const { validWalletToken, normalizeEmail } = require("./identity-validators.js");
 
-const { createAccountAuthService } = require("./account-auth.js");
+const { createAccountAuthService, deviceLabelFromUserAgent } = require("./account-auth.js");
 const { bindAccountSocket, invalidateWallet } = require("./session-access.js");
 
 
@@ -78,14 +78,15 @@ function installAccountAuth(io, options = {}) {
       const result = await db.query(
         "SELECT wallet_token FROM public.ptitbac_admin_owner WHERE singleton=true LIMIT 1"
       );
-      isAdmin = result.rows[0]?.wallet_token === account.walletToken;
+      isAdmin = account.kind !== "guest" && result.rows[0]?.wallet_token === account.walletToken;
     }
     bindAccountSocket(socket, {
       userId: account.userId,
       walletToken: account.walletToken,
       sessionToken: account.sessionToken || "",
       isAdmin,
-      email: normalizeEmail(account.email)
+      email: normalizeEmail(account.email),
+      kind: account.kind
     });
   }
 
@@ -96,9 +97,54 @@ function installAccountAuth(io, options = {}) {
     });
 
   const connectionHandler = socket => {
+    const deviceLabel = () => deviceLabelFromUserAgent(socket.handshake?.headers?.["user-agent"]);
+
+    // Nouvel invité : joueur permanent + session d'appareil.
+    socket.on("auth:guest", (_payload = {}, ack) => {
+      run(ack, async () => {
+        const result = await service.createGuest({ deviceLabel: deviceLabel() });
+        if (result?.ok && result.account) await bindAccountToSocket(socket, result.account);
+        return result;
+      });
+    });
+
+    // Ancien invité (jeton de portefeuille) : session d'appareil, sans perte.
+    socket.on("auth:legacyGuest", (payload = {}, ack) => {
+      run(ack, async () => {
+        if (socket.data.accountWalletToken) {
+          return { ok:false, code:"already_bound", error:"Une session est déjà ouverte sur cet appareil." };
+        }
+        const result = await service.legacyGuest({
+          walletToken: payload.walletToken,
+          username: payload.username,
+          avatar: payload.avatar,
+          deviceLabel: deviceLabel()
+        });
+        if (result?.ok && result.account) await bindAccountToSocket(socket, result.account);
+        return result;
+      });
+    });
+
+    // Conversion invité → compte : le joueur vient de la session du socket.
+    socket.on("auth:upgrade", (payload = {}, ack) => {
+      run(ack, async () => {
+        if (socket.data.sessionKind !== "guest" || !socket.data.accountUserId || !socket.data.accountSessionToken) {
+          return { ok:false, code:"session_required", error:"Reconnecte-toi à ton profil invité." };
+        }
+        const result = await service.upgradeGuest({
+          userId: socket.data.accountUserId,
+          sessionToken: socket.data.accountSessionToken,
+          email: payload.email,
+          password: payload.password
+        });
+        if (result?.ok && result.account) await bindAccountToSocket(socket, result.account);
+        return result;
+      });
+    });
+
     socket.on("auth:register", (payload = {}, ack) => {
       run(ack, async () => {
-        const result = await service.register(payload);
+        const result = await service.register({ ...payload, deviceLabel: deviceLabel() });
         if (result?.ok && result.account) {
           await bindAccountToSocket(socket, result.account);
         }
@@ -118,7 +164,7 @@ function installAccountAuth(io, options = {}) {
             error:`Trop de tentatives pour ce compte. Réessaie dans ${Math.ceil(blocked / 60000)} min.`
           };
         }
-        const result = await service.login(payload);
+        const result = await service.login({ ...payload, deviceLabel: deviceLabel() });
         if (result?.ok && result.account) {
           loginGuard.success(email);
           await bindAccountToSocket(socket, result.account);
