@@ -1192,6 +1192,41 @@ main.plv4.is-bomb {
   color:#c9bdf0;
 }
 
+/* Classique : « Prêt » et « Lancer » restent visibles en bas de l'écran
+   sur les petits téléphones. Quand tout tient à l'écran, la barre reste
+   à sa place habituelle (sticky sans effet). Le fond n'apparaît que
+   lorsqu'elle flotte au-dessus du contenu (classe posée par le JS). */
+/* `.screen{overflow:hidden}` (style.css) ferait du salon son propre conteneur
+   de défilement et empêcherait la barre de coller : `clip` découpe pareil
+   sans créer de conteneur de défilement. */
+main.plv4.is-classic {
+  overflow:clip;
+}
+
+main.plv4.is-classic .plv4-actions {
+  position:sticky;
+  bottom:max(10px, env(safe-area-inset-bottom));
+  z-index:5;
+}
+
+main.plv4.is-classic .plv4-actions::after {
+  content:"";
+  position:absolute;
+  z-index:-1;
+  left:calc(-20 * var(--u));
+  right:calc(-20 * var(--u));
+  top:calc(-18px);
+  bottom:calc(-1 * max(10px, env(safe-area-inset-bottom)) - 1px);
+  background:linear-gradient(180deg,rgba(20,8,56,0) 0,rgba(20,8,56,.94) 18px,var(--plv4-bg-3) 100%);
+  opacity:0;
+  pointer-events:none;
+  transition:opacity .18s ease;
+}
+
+main.plv4.is-classic .plv4-actions.is-floating::after {
+  opacity:1;
+}
+
 /* =========================
    INVITATION D'AMIS
    ========================= */

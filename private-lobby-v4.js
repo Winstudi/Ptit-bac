@@ -331,8 +331,39 @@
       });
     }
 
+    if (cfg.variant === "classic") watchFloatingActions();
+
     // Vocal / chat : ui-runtime rafraîchit l'état sur le nouveau DOM.
     try { window.PtitBacRoomComms?.sync?.(); } catch {}
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Barre d'action Classique collée en bas sur les petits écrans.        */
+  /* Le CSS la rend « sticky » ; ici on signale seulement quand elle      */
+  /* flotte au-dessus du contenu pour afficher son fond.                  */
+
+  let floatingWatched = false;
+
+  function updateFloatingActions() {
+    const main = document.querySelector("main.plv4.is-classic");
+    const bar = main?.querySelector(".plv4-actions");
+    if (!bar) return;
+    const viewport = window.visualViewport?.height || window.innerHeight || 0;
+    // La barre flotte tant que le bas du salon est encore sous l'écran.
+    const floating = main.getBoundingClientRect().bottom > viewport + 2;
+    bar.classList.toggle("is-floating", floating);
+  }
+
+  function watchFloatingActions() {
+    if (!floatingWatched) {
+      floatingWatched = true;
+      const update = () => requestAnimationFrame(updateFloatingActions);
+      document.addEventListener("scroll", update, { passive: true, capture: true });
+      window.addEventListener("resize", update, { passive: true });
+      window.visualViewport?.addEventListener?.("resize", update, { passive: true });
+    }
+    updateFloatingActions();
+    requestAnimationFrame(updateFloatingActions);
   }
 
   async function copyCode(code) {
