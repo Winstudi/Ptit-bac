@@ -212,8 +212,6 @@ body:has(.profile-v10) {
 }
 
 body:has(.profile-v10) .economy-hud,
-body:has(.profile-v10) .economy-floating,
-body:has(.profile-v10) .wallet-hud,
 body:has(.profile-v10) [data-economy-hud] {
   display:none !important;
 }
@@ -645,9 +643,6 @@ body:has(.profile-v10) [data-economy-hud] {
 }
 
 /* L'ancien menu de 3 blocs n'existe plus en V13. */
-.profile-v10-menu {
-  display:none !important;
-}
 
 @media (max-width:370px) {
   .profile-v10 {
@@ -771,7 +766,6 @@ body:has(.profile-v10) [data-economy-hud] {
   }
 }
 
-
 /* =========================================================
    Profil V16 — confirmation changement de pseudo
    ========================================================= */
@@ -834,31 +828,6 @@ body:has(.profile-v10) [data-economy-hud] {
   place-items:center;
   font-size:1.15rem;
   line-height:1;
-}
-
-.profile-v16-confirm-gem {
-  width:max-content;
-  min-height:34px;
-  margin:0 auto 9px;
-  padding:4px 9px 4px 6px;
-  border:1px solid #6948d5;
-  border-radius:999px;
-  background:#151b58;
-  display:flex;
-  align-items:center;
-  gap:5px;
-}
-
-.profile-v16-confirm-gem img {
-  width:25px;
-  height:25px;
-  object-fit:contain;
-}
-
-.profile-v16-confirm-gem strong {
-  color:#d99aff;
-  font-size:.76rem;
-  font-weight:900;
 }
 
 .profile-v16-confirm h2 {
@@ -1138,30 +1107,17 @@ body:has(.ptb-levels-header)::before{
 
 /* On neutralise les anciens fonds de la page Niveaux pour ne garder
    que le nouveau fond image en arrière-plan. */
-body:has(.ptb-levels-header) .ptb-levels-page,
-body:has(.ptb-levels-header) .ptb-levels-screen,
-body:has(.ptb-levels-header) .ptb-levels-root,
-body:has(.ptb-levels-header) .ptb-levels,
-body:has(.ptb-levels-header) .progression-screen,
-body:has(.ptb-levels-header) .progression-page{
+
+body:has(.ptb-levels-header) .ptb-levels{
   background:transparent !important;
   background-image:none !important;
 }
 
 /* Les overlays décoratifs éventuels passent en transparents
    pour qu'on voie bien les récompenses sur le nouveau fond. */
-body:has(.ptb-levels-header) .ptb-levels-page::before,
-body:has(.ptb-levels-header) .ptb-levels-page::after,
-body:has(.ptb-levels-header) .ptb-levels-screen::before,
-body:has(.ptb-levels-header) .ptb-levels-screen::after,
-body:has(.ptb-levels-header) .ptb-levels-root::before,
-body:has(.ptb-levels-header) .ptb-levels-root::after,
+
 body:has(.ptb-levels-header) .ptb-levels::before,
-body:has(.ptb-levels-header) .ptb-levels::after,
-body:has(.ptb-levels-header) .progression-screen::before,
-body:has(.ptb-levels-header) .progression-screen::after,
-body:has(.ptb-levels-header) .progression-page::before,
-body:has(.ptb-levels-header) .progression-page::after{
+body:has(.ptb-levels-header) .ptb-levels::after{
   background:transparent !important;
   opacity:0 !important;
 }

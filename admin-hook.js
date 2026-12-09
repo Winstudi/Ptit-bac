@@ -1014,40 +1014,6 @@ function installAdmin(io) {
       }
     });
 
-    // Compatibilité avec l'ancien client.
-    socket.on("admin:addCoins", async (payload={}, cb=()=>{}) => {
-      try {
-        const token = walletToken(payload.walletToken);
-
-        if (!await isAdmin(token)) {
-          return cb({
-            ok:false,
-            error:"Accès refusé."
-          });
-        }
-
-        const result = await updateResource(io, {
-          adminToken:token,
-          code:payload.friendCode,
-          resource:"coins",
-          mode:"add",
-          amount:payload.amount,
-          requestId:payload.requestId
-        });
-
-        cb({
-          ok:true,
-          name:result.name,
-          balance:result.coins
-        });
-      } catch (error) {
-        cb({
-          ok:false,
-          error:error.message || "Ajout de pièces impossible."
-        });
-      }
-    });
-
     socket.on("admin:resourceAdjust", async (payload={}, cb=()=>{}) => {
       try {
         const token = walletToken(payload.walletToken);

@@ -10,9 +10,7 @@ body:has(.inbox-v1) {
   background:#06143e;
 }
 
-body:has(.inbox-v1) .economy-hud,
-body:has(.inbox-v1) .economy-floating,
-body:has(.inbox-v1) .wallet-hud {
+body:has(.inbox-v1) .economy-hud {
   display:none !important;
 }
 

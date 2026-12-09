@@ -10,18 +10,11 @@
    ========================================================= */
 
 /* Enlève le point vert des avatars accueil + salon */
-.home-plaque-avatar > i,
-.lobby-v5-avatar > i,
-.lobby-v5-host-avatar > i {
-  display:none !important;
-}
 
 /* HEADER */
 
 /* HOST CARD */
 
-.lobby-v5-host-avatar,
-.lobby-v5-avatar,
 .lobby-v5-profile-avatar {
   position:relative;
   overflow:hidden;
@@ -32,10 +25,9 @@
   display:grid;
   place-items:center;
 }
-.lobby-v5-host-avatar {width:50px;height:50px;}
-.lobby-v5-host-avatar img,.lobby-v5-host-avatar span,
-.lobby-v5-avatar img,.lobby-v5-avatar span,
-.lobby-v5-profile-avatar img,.lobby-v5-profile-avatar span {
+
+.lobby-v5-profile-avatar img,
+.lobby-v5-profile-avatar span {
   width:88%;
   height:88%;
   max-width:88%;
@@ -50,37 +42,6 @@
 /* SETTINGS */
 
 /* PLAYERS */
-
-.lobby-v5-player {
-  position:relative;
-  min-height:50px;
-  padding:5px 9px;
-  border:1px solid #2e4b98;
-  border-radius:13px;
-  background:rgba(8,31,82,.88);
-  display:grid;
-  grid-template-columns:39px minmax(0,1fr) auto;
-  align-items:center;
-  gap:8px;
-}
-.lobby-v5-avatar {width:38px;height:38px;}
-.lobby-v5-player-copy {min-width:0;}
-.lobby-v5-player-copy > div {display:flex;flex-direction:column;}
-.lobby-v5-player-copy strong {
-  font-size:.63rem;
-  font-weight:900;
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-}
-.lobby-v5-player-copy small {color:#a98dff;font-size:.46rem;margin-top:1px;}
-.host-badge {
-  color:#d6a0ff;
-  border:1px solid #8345df;
-  border-radius:999px;
-  padding:5px 8px;
-  background:#351a6d;
-}
-.ready-badge {color:#48e0ae;font-weight:850;}
-.offline-badge {color:#8c85ac;}
 
 /* ACTIONS */
 
@@ -183,9 +144,6 @@
 /* Prêt collé au pseudo */
 
 /* La 3e colonne status n'existe plus */
-.lobby-v5-player {
-  grid-template-columns:39px minmax(0,1fr) 24px !important;
-}
 
 /* Croix parfaitement centrée à droite */
 
@@ -213,44 +171,9 @@
    Bloc inviter des amis
    ========================================================= */
 
-.lobby-v5-invite-friend-avatar {
-  width:40px !important;
-  height:40px !important;
-
-  border:1.3px solid #9a4cff !important;
-  border-radius:10px !important;
-
-  background:#081d52 !important;
-  box-shadow:0 0 8px rgba(154,74,255,.20) !important;
-
-  overflow:hidden !important;
-
-  display:grid !important;
-  place-items:center !important;
-}
-
-.lobby-v5-invite-friend-avatar img,
-.lobby-v5-invite-friend-avatar span {
-  width:88% !important;
-  height:88% !important;
-
-  max-width:88% !important;
-  max-height:88% !important;
-
-  object-fit:contain !important;
-  object-position:center !important;
-
-  border-radius:6px !important;
-
-  display:grid !important;
-  place-items:center !important;
-}
-
 /* =========================================================
    V9 — Invitation plus petite et moins floue
    ========================================================= */
-
-.lobby-v5-invite-friend-avatar {width:36px !important;height:36px !important;}
 
 /* =========================================================
    V9 — Compte à rebours néon
@@ -721,8 +644,7 @@
 /* Fiche joueur ouverte depuis le salon. */
 
 /* Accueil / profil / amis / messages : même règle pour une photo importée. */
-.home-plaque-avatar-photo,
-.profile-v2-avatar-photo,
+
 .friends-v2-avatar-img,
 .chat-avatar-img {
   width:68% !important;

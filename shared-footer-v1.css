@@ -62,14 +62,6 @@
   padding-bottom: max(132px, calc(env(safe-area-inset-bottom) + 120px)) !important;
 }
 
-.cat-v2 .cat-v2-actions {
-  bottom: max(139px, calc(env(safe-area-inset-bottom) + 129px)) !important;
-}
-
-.cat-v2 .cat-v2-wait {
-  bottom: max(143px, calc(env(safe-area-inset-bottom) + 133px)) !important;
-}
-
 @media (max-height: 720px) {
   .profile-v2-final {
     padding-bottom: max(102px, calc(env(safe-area-inset-bottom) + 92px)) !important;
@@ -87,11 +79,4 @@
     padding-bottom: max(112px, calc(env(safe-area-inset-bottom) + 102px)) !important;
   }
 
-  .cat-v2 .cat-v2-actions {
-    bottom: max(118px, calc(env(safe-area-inset-bottom) + 108px)) !important;
-  }
-
-  .cat-v2 .cat-v2-wait {
-    bottom: max(122px, calc(env(safe-area-inset-bottom) + 112px)) !important;
-  }
 }

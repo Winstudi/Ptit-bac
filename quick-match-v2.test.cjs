@@ -75,7 +75,8 @@ function createHarness({ startDelayMs = 8, ...options } = {}) {
 
   async function ready(socket, value = true) {
     return new Promise(resolve => {
-      socket.trigger("quick:ready", { ready:value }, resolve);
+      // Pas d'événement client « quick:ready » : on passe par l'API du module.
+      quick.setReady(socket, value, resolve);
     });
   }
 

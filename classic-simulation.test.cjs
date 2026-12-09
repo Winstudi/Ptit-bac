@@ -51,6 +51,9 @@ test("simulation Classique : parties privées et publiques sans blocage ni incoh
       const result = JSON.parse(line);
       totals.games += result.games;
       for (const key of ["finished", "rounds", "newRooms", "cancelledQuick"]) totals[key] += Number(result.stats[key]) || 0;
+      // Pas de fuite : une fois les salons fermés, seuls les intervalles de fond restent.
+      assert.ok(result.stats.leftoverTimeouts <= 10, `${result.stats.leftoverTimeouts} timeouts restants après les parties`);
+      assert.ok(result.stats.leftoverIntervals <= 8, `${result.stats.leftoverIntervals} intervalles restants après les parties`);
       for (const item of result.issues) issues.push(`${item.issue} ×${item.count} (ex. ${item.example})`);
     }
     // Le simulateur joue vraiment : parties terminées, manches, revanches.

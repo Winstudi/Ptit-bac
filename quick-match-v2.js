@@ -461,10 +461,6 @@ module.exports = function installQuickMatch({
       }
     });
 
-    socket.on("quick:ready", ({ ready } = {}, cb = () => {}) => {
-      setReady(socket, ready === true, cb);
-    });
-
     socket.on("quick:cancel", (_payload, cb = () => {}) => {
       cb({ ok: cancel(socket) });
     });

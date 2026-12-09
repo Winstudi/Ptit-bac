@@ -190,7 +190,6 @@ async function play(cfg) {
     await step(20);
     for (const j of joins) if (j.res && j.res.ok === false) issues.push(`quick:join refusé : ${j.res.error}`);
     await step(50);
-    for (const h of humans) act(h.sock, "quick:ready", { ready: true });
     await step(50);
   }
 
@@ -287,7 +286,6 @@ async function play(cfg) {
         }
         if (prev && s.roundIndex < prev.roundIndex && s.phase !== "lobby") issues.push(`retour en arrière de manche ${prev.roundIndex}→${s.roundIndex}`);
         if (s.phase === "finished") {
-          const sc = s.players.map(p => p.score);
           const sortedOk = (s.finalRanking || s.ranking || s.players).every((p, i, a) => i === 0 || Number(a[i - 1].score) >= Number(p.score));
           if (!sortedOk && (s.finalRanking || s.ranking)) issues.push("classement final non trié");
         }
@@ -368,7 +366,11 @@ async function play(cfg) {
     try { issues = await play(cfg); } catch (e) { issues = ["exception simulateur: " + e.message]; }
     for (const i of new Set(issues)) { const k = i; const v = tally.get(k) || { n: 0, ex: `${c.label} ${variant}` }; v.n++; tally.set(k, v); }
   }
+  // Fuites de timers : une fois tous les joueurs partis et les salons expirés,
+  // il ne doit rester que les intervalles de fond du serveur.
+  await clock.advance(2 * 60 * 60_000);
+  const leftover = [...clock.timers.values()];
   const S = global.__stats || {};
-  say(JSON.stringify({ games, stats: { finished: S.finished, rounds: S.rounds, newRooms: S.rematch, quickGames: (S.quickCodes || new Set()).size, cancelledQuick: S.cancelledQuick || 0 }, issues: [...tally].map(([k, v]) => ({ issue: k, count: v.n, example: v.ex })) }));
+  say(JSON.stringify({ games, stats: { finished: S.finished, rounds: S.rounds, newRooms: S.rematch, quickGames: (S.quickCodes || new Set()).size, cancelledQuick: S.cancelledQuick || 0, leftoverTimeouts: leftover.filter(t => !t.interval).length, leftoverIntervals: leftover.filter(t => t.interval).length }, issues: [...tally].map(([k, v]) => ({ issue: k, count: v.n, example: v.ex })) }));
   process.exit(0);
 })();

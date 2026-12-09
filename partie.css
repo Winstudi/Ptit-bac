@@ -1094,22 +1094,6 @@ html.gameplay-flow,html.gameplay-flow body{
 
 /* ==== category-prototype.css ==== */
 /* Scoped to this screen: replaces the accumulated category layout overrides. */
-html.gameplay-flow .flow-screen.cat-prototype{
-  gap:clamp(8px,1.4dvh,14px)!important;
-  padding: max(10px,env(safe-area-inset-top)) 16px max(12px,env(safe-area-inset-bottom))!important;
-  background:radial-gradient(ellipse at 0 0,#582baa38,transparent 55%),#08143d!important;
-}
-.cat-prototype .cat-brand{width:62px;height:52px;object-fit:contain;justify-self:center}
-.cat-prototype .cat-steps{
-  display:flex;align-items:center;justify-content:center;gap:12px;flex-shrink:0;
-  color:#b5a7df;font-size:12px;font-weight:700;line-height:24px;
-}
-.cat-prototype .cat-steps i{font-style:normal;font-size:10px}
-.cat-prototype .cat-steps [aria-current]{color:#b55aff;position:relative}
-.cat-prototype .cat-steps [aria-current]::after{content:"";position:absolute;bottom:-3px;left:0;right:0;height:3px;border-radius:4px;background:linear-gradient(90deg,#7d38ee,#c253ff)}
-.cat-prototype .cat-reminder{position:relative;flex:0 0 auto;margin:2px 0 0;text-align:center;color:#a99bce;font-size:11px;line-height:1.4}
-.cat-prototype button{transition:filter .12s,transform .12s}
-.cat-prototype button:active:not(:disabled){transform:scale(.98)!important;filter:brightness(1.12)}
 
 @media(max-height:560px){
   html.gameplay-flow .flow-screen.cat-prototype{gap:6px!important}

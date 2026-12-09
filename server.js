@@ -283,7 +283,6 @@ const ROOM_FILE = process.env.PTITBAC_ROOM_FILE
 const DATABASE_URL = String(process.env.DATABASE_URL || "").trim();
 const VALIDATION_ENGINE_VERSION = "v3.0.0";
 const LEARNING_ENGINE_VERSION = "learn-v1.0.0";
-const PUBLIC_BOT_ENGINE_VERSION = "public-bots-v1.0.0";
 
 // Validation automatique des réponses.
 // Sur Render, ajoute OPENAI_API_KEY dans Environment pour activer la vérification sémantique.
@@ -529,11 +528,6 @@ function persistWallet(token) {
   ).catch(err => console.error("Erreur création portefeuille PostgreSQL:", err.message));
 }
 
-function saveWallets() {
-  if (!pgPool) return saveWalletsToFile();
-  for (const token of wallets.keys()) persistWallet(token);
-}
-
 function createWalletToken() {
   return crypto.randomBytes(24).toString("hex");
 }
@@ -737,13 +731,6 @@ function fallbackRerollRequestId(kind, room, extra = "") {
     .digest("hex")
     .slice(0, 20);
   return `${kind}:${fingerprint}`;
-}
-
-function setWalletBalance(token, balance, type = "admin_set", details = {}) {
-  const wallet = wallets.get(token);
-  if (!wallet) return null;
-  const target = Math.max(0, Math.min(999999, Math.floor(Number(balance) || 0)));
-  return walletTransaction(token, target - wallet.coins, type, details);
 }
 
 function recentWalletTransactions(token, limit = 20) {
@@ -3101,23 +3088,6 @@ function refundPreGameEntry(room) {
     .catch(err => console.warn("Remboursement vie:", err.message));
 }
 
-function rewardSharesForCount(count) {
-  if (count <= 1) return [1];
-  if (count === 2) return [1];
-  if (count === 3) return [0.67, 0.33];
-  if (count === 4) return [0.60, 0.40];
-  return [0.60, 0.25, 0.15];
-}
-
-function shuffled(arr) {
-  const copy = [...arr];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
-
 async function distributeProgression(room) {
   if (room.progressionDistributed || room.progressionDistributionPending) return;
 
@@ -4802,37 +4772,6 @@ io.on("connection", socket => {
     emitRoom(room);
   });
 
-
-  socket.on("cosmetics:sync", async (payload = {}, cb = () => {}) => {
-    const { room, player } = requireMember(socket, payload);
-    if (!room || !player) {
-      return cb({ ok: false, error: "Joueur introuvable." });
-    }
-
-    try {
-      const state = inventoryService.peek(player.walletToken) ||
-        await inventoryService.getState(player.walletToken, {
-          avatar: player.avatar,
-          frame: payload.frameId,
-          tag: payload.tagId
-        });
-      const changed = applyInventoryStateToPlayer(player, state);
-      if (changed) emitRoom(room);
-      cb({
-        ok: true,
-        playerId: player.id,
-        avatar: player.avatar,
-        frameId: player.frameId,
-        tagId: player.tagId
-      });
-    } catch (err) {
-      const changed = player.frameId !== "" || String(player.tagId || "") !== "";
-      player.frameId = "";
-      player.tagId = "";
-      if (changed) emitRoom(room);
-      cb({ ok: false, error: "Cosmétiques indisponibles." });
-    }
-  });
 
   socket.on("room:leave", async (payload, cb = () => {}) => {
     const {room} = requireMember(socket, payload);

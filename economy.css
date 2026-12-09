@@ -31,7 +31,6 @@
   font-size:.52rem;
   font-weight:800;
 }
-.home-v129-cost .economy-heart{font-size:1rem}
 @media(max-width:390px){
   .economy-hud{right:8px;gap:4px}
   .economy-pill{min-height:29px;padding:4px 7px;font-size:.62rem}

@@ -74,23 +74,6 @@
   place-items:center;
 }
 
-.admin-v4-head {
-  min-height:78px;
-  padding-right:43px;
-  display:grid;
-  grid-template-columns:65px minmax(0,1fr);
-  align-items:center;
-  gap:12px;
-}
-
-.admin-v4-head > img {
-  width:64px;
-  height:64px;
-  object-fit:contain;
-  filter:drop-shadow(0 0 8px rgba(174,67,255,.54));
-}
-
-.admin-v4-head small,
 .admin-v1-brand small {
   color:#bca0f0;
   font-size:.59rem;
@@ -98,20 +81,12 @@
   letter-spacing:.18em;
 }
 
-.admin-v4-head h2,
 .admin-v1-brand h2 {
   margin:2px 0 0;
   font-size:1.72rem;
   line-height:1;
   letter-spacing:-.035em;
   font-weight:900;
-}
-
-.admin-v4-head p {
-  margin:6px 0 0;
-  color:#aea3d0;
-  font-size:.70rem;
-  line-height:1.25;
 }
 
 .admin-v4-main-tabs {
@@ -822,19 +797,6 @@
     border-radius:23px;
   }
 
-  .admin-v4-head {
-    grid-template-columns:55px minmax(0,1fr);
-  }
-
-  .admin-v4-head > img {
-    width:54px;
-    height:54px;
-  }
-
-  .admin-v4-head h2 {
-    font-size:1.45rem;
-  }
-
   .admin-v4-main-tabs {
     gap:5px;
   }
@@ -897,7 +859,6 @@
     grid-column:auto;
   }
 }
-
 
 /* =========================================================
    Admin V5 — modération joueurs + reports traités
@@ -1052,30 +1013,6 @@
   background:#0f604b;
 }
 
-.admin-v5-warning-modal-icon {
-  width:46px;
-  height:46px;
-  margin-bottom:10px;
-  border:1px solid #e3af50;
-  border-radius:14px;
-  background:#6b4c1c;
-  color:#ffd989;
-  display:grid;
-  place-items:center;
-  font-size:1.35rem;
-  font-weight:900;
-}
-
-.admin-v5-warning-message {
-  padding:12px;
-  border:1px solid #5669af;
-  border-radius:13px;
-  background:#081a4b;
-  color:#f1ecff;
-  font-size:.70rem;
-  line-height:1.45;
-}
-
 .admin-v5-ban-screen {
   position:fixed;
   inset:0;
@@ -1139,7 +1076,6 @@
     grid-template-columns:minmax(0,1fr) 74px;
   }
 }
-
 
 /* =========================================================
    Admin V6 — onglet Messages
@@ -1359,7 +1295,6 @@
     grid-template-columns:1fr 1fr;
   }
 }
-
 
 /* =========================================================
    Admin page V2 — plein écran
@@ -2068,8 +2003,6 @@ body.admin-page-v2-open {
     grid-template-columns:1fr;
   }
 }
-
-
 
 /* =========================================================
    Admin page V2 — plein écran

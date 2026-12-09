@@ -19,7 +19,6 @@
   let levelRewardStatusLoaded = false;
   let levelRewardClaiming = 0;
   let unlimitedLivesUntil = 0;
-  const LEVEL_REWARD_COINS = 50;
 
   const LEVEL_REWARDS = Object.freeze({
     1: Object.freeze({ type:"tag", label:"Tag débutant", short:"Tag débutant" }),
@@ -810,10 +809,6 @@
 
       renderLevelsOverlay();
     });
-  }
-
-  function lockIconMarkup() {
-    return "";
   }
 
   function visibleLevelWindow() {

@@ -93,22 +93,10 @@ html.ptb-bomb-open body { overflow: hidden; }
 }
 .pbb-wallet-pill img { width: 22px; height: 22px; object-fit: contain; }
 .pbb-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-.pbb-header-spacer { width: 44px; }
-.pbb-code {
-  min-width: 70px; height: 44px; padding: 0 12px;
-  border-radius: 14px;
-  border: 2px solid var(--pbb-line);
-  background: rgba(23, 17, 70, .8);
-  color: var(--pbb-text);
-  font-weight: 900; font-size: 16px; letter-spacing: 2px;
-  display: grid; place-items: center; line-height: 1;
-  cursor: pointer;
-}
-.pbb-code small { font-size: 9px; letter-spacing: .5px; font-weight: 700; color: var(--pbb-muted); }
-.pbb-lobby-head .pbb-code { margin: 8px auto 0; height: 52px; padding: 0 18px; font-size: 22px; letter-spacing: 4px; }
 
 /* Boutons */
-.pbb-primary, .pbb-secondary, .pbb-join button {
+.pbb-primary,
+.pbb-secondary {
   min-height: 54px;
   border-radius: 18px;
   font: inherit; font-weight: 900; font-size: 17px;
@@ -128,64 +116,8 @@ html.ptb-bomb-open body { overflow: hidden; }
 .pbb-secondary:disabled { opacity: .5; }
 
 /* Accueil du mode */
-.pbb-entry-hero { text-align: center; }
-.pbb-entry-bomb { width: 150px; height: auto; animation: pbb-glow 2.2s ease-in-out infinite; filter: drop-shadow(0 0 22px rgba(176, 108, 255, .7)); }
-.pbb-entry-hero h1 { margin: 4px 0 2px; font-size: 30px; }
-.pbb-entry-hero p { margin: 0; color: var(--pbb-muted); }
-.pbb-rules { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.pbb-rules li {
-  display: flex; gap: 12px; align-items: center;
-  padding: 10px 12px;
-  border-radius: 16px;
-  background: var(--pbb-card);
-  border: 1px solid rgba(155, 107, 255, .35);
-}
-.pbb-rules b {
-  flex: none; width: 28px; height: 28px; border-radius: 50%;
-  display: grid; place-items: center;
-  background: var(--pbb-line); color: #fff;
-}
-.pbb-entry-actions { display: grid; gap: 12px; margin-top: auto; }
-.pbb-join { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
-.pbb-join input {
-  min-height: 54px; padding: 0 14px;
-  border-radius: 18px;
-  border: 2px solid var(--pbb-line);
-  background: #090722; color: var(--pbb-text);
-  font: inherit; font-weight: 800; font-size: 18px; letter-spacing: 3px;
-  text-transform: uppercase;
-}
-.pbb-join input::placeholder { letter-spacing: 0; font-weight: 600; color: #7d6fb8; text-transform: none; }
-.pbb-join button { padding: 0 18px; border: 0; background: linear-gradient(180deg, #ffb13d, #ff7a1a); box-shadow: 0 5px 0 #a4430a; }
 
 /* Salon */
-.pbb-lobby-head { text-align: center; }
-.pbb-lobby-head h1 { margin: 0; font-size: 26px; }
-.pbb-lobby-head p { margin: 4px 0 0; color: var(--pbb-muted); }
-.pbb-lobby-list {
-  list-style: none; margin: 0; padding: 0;
-  display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;
-}
-.pbb-lobby-player {
-  position: relative;
-  display: grid; justify-items: center; gap: 4px;
-  padding: 12px 8px;
-  border-radius: 18px;
-  background: var(--pbb-card);
-  border: 2px solid rgba(155, 107, 255, .45);
-  text-align: center;
-}
-.pbb-lobby-player.is-host { border-color: var(--pbb-gold); box-shadow: 0 0 16px rgba(255, 210, 63, .35); }
-.pbb-lobby-player.is-empty { opacity: .4; border-style: dashed; }
-.pbb-lobby-player strong { font-size: 15px; }
-.pbb-lobby-player small { color: var(--pbb-gold); font-size: 11px; }
-.pbb-lobby-avatar { width: 58px; height: 58px; border-radius: 16px; overflow: hidden; background: #1d1660; display: grid; place-items: center; }
-.pbb-lobby-state { font-size: 12px; color: var(--pbb-muted); }
-.pbb-kick {
-  position: absolute; top: 6px; right: 6px;
-  width: 26px; height: 26px; border-radius: 50%;
-  border: 0; background: rgba(255, 80, 120, .85); color: #fff; font-weight: 900; cursor: pointer;
-}
 .pbb-lobby-actions { display: grid; gap: 10px; margin-top: auto; }
 .pbb-wait {
   display: flex; align-items: center; justify-content: center; gap: 10px;
@@ -542,7 +474,7 @@ html.ptb-bomb-open body { overflow: hidden; }
 @keyframes pbb-spin { to { transform: rotate(360deg); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .pbb-bomb, .pbb-entry-bomb, .pbb-search-bomb img { animation: none; }
+  .pbb-bomb { animation: none; }
   .pbb-spark, .pbb-ember, .pbb-motes, .pbb-smoke { display: none; }
   .pbb-deco-spin, .pbb-flame { animation: none; }
   .pbb-game.is-exploding .pbb-arena { animation: none; }
@@ -556,22 +488,6 @@ html.ptb-bomb-open body { overflow: hidden; }
 }
 
 /* Partie publique : recherche de joueurs */
-.pbb-search { text-align: center; display: grid; justify-items: center; gap: 4px; }
-.pbb-search-bomb { position: relative; width: 120px; height: 120px; display: grid; place-items: center; }
-.pbb-search-bomb img { width: 100px; animation: pbb-glow 2.2s ease-in-out infinite; filter: drop-shadow(0 0 18px rgba(176, 108, 255, .7)); }
-.pbb-search-ring {
-  position: absolute; inset: 0; border-radius: 50%;
-  border: 3px solid rgba(155, 107, 255, .7);
-  animation: pbb-ping 1.6s ease-out infinite;
-}
-.pbb-search h1 { margin: 4px 0 0; font-size: 24px; }
-.pbb-search p { margin: 0; color: var(--pbb-muted); }
-.pbb-search p b { color: var(--pbb-gold); font-size: 18px; }
-.pbb-quick-list { grid-template-columns: repeat(3, 1fr); }
-.pbb-quick-list .pbb-lobby-avatar { width: 52px; height: 52px; }
-.pbb-lobby-player.is-in { animation: pbb-pop .35s ease-out; }
-.pbb-lobby-player.is-searching { opacity: .55; }
-.pbb-rules-compact b { background: transparent; font-size: 20px; }
 @keyframes pbb-ping { from { transform: scale(.8); opacity: 1; } to { transform: scale(1.35); opacity: 0; } }
 @keyframes pbb-pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 

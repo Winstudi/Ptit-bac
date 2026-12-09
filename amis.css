@@ -18,8 +18,6 @@ body:has(.friends-v2) {
 }
 
 body:has(.friends-v2) .economy-hud,
-body:has(.friends-v2) .economy-floating,
-body:has(.friends-v2) .wallet-hud,
 body:has(.friends-v2) [data-economy-hud] {
   display:none !important;
 }
@@ -99,57 +97,7 @@ body:has(.friends-v2) [data-economy-hud] {
   font-size:.72rem;
   font-weight:850;
 }
-.friends-v2-header-spacer {
-  width:50px;height:50px;
-}
 
-.friends-v2-code {
-  position:relative;
-  z-index:4;
-  min-height:82px;
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
-  gap:14px;
-  padding:14px 15px;
-  border:1.4px solid var(--fv-line);
-  border-radius:20px;
-  background:linear-gradient(110deg,rgba(22,39,103,.98),rgba(8,31,87,.98));
-  box-shadow:inset 0 0 22px rgba(100,57,235,.08);
-}
-.friends-v2-code small {
-  display:block;
-  margin-bottom:5px;
-  color:#b4a7e6;
-  font-size:.66rem;
-  font-weight:800;
-}
-.friends-v2-code strong {
-  display:block;
-  color:white;
-  font-size:1.22rem;
-  letter-spacing:.08em;
-  font-weight:900;
-}
-.friends-v2-code button {
-  min-width:108px;
-  height:48px;
-  padding:0 14px;
-  border:1px solid #9e63ff;
-  border-radius:15px;
-  background:linear-gradient(110deg,#7b35f4,#9b42ff 68%,#af55ff);
-  color:#fff;
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  gap:9px;
-  font-size:.76rem;
-  font-weight:900;
-  box-shadow:0 0 16px rgba(130,60,255,.20);
-}
-.friends-v2-code button:disabled {
-  opacity:.45;
-}
 .friends-v2-copy-svg {
   width:21px;height:21px;
   fill:none;
@@ -357,23 +305,10 @@ body:has(.friends-v2) [data-economy-hud] {
   background:#42d99a;
   box-shadow:0 0 9px rgba(66,217,154,.55);
 }
-.friends-v2-card-actions,
+
 .friends-v2-request-actions {
   display:flex;
   gap:5px;
-}
-.friends-v2-icon-btn {
-  width:34px;height:34px;
-  border:1px solid rgba(137,105,247,.35);
-  border-radius:10px;
-  background:rgba(104,67,218,.18);
-  color:#c2aeff;
-  font-size:1rem;
-  font-weight:900;
-}
-.friends-v2-icon-btn.danger {
-  color:#c6b7e3;
-  background:rgba(62,45,111,.22);
 }
 .friends-v2-small-btn {
   min-height:32px;
@@ -468,55 +403,11 @@ body:has(.friends-v2) [data-economy-hud] {
   font-weight:900;
 }
 
-.friends-v2-footer {
-  position:relative;
-  z-index:4;
-  display:flex;
-  flex-direction:column;
-  align-items:center;
-  justify-content:flex-end;
-  gap:2px;
-  padding-bottom:3px;
-}
-.friends-v2-footer img {
-  width:42px;
-  max-width:13vw;
-  height:auto;
-  display:block;
-  object-fit:contain;
-}
-.friends-v2-footer small {
-  color:#9b8cde;
-  font-size:.52rem;
-}
-
-.friends-v2-wave {
-  position:absolute;
-  z-index:1;
-  bottom:-56px;
-  width:76%;
-  height:104px;
-  border-radius:50% 50% 0 0;
-  background:linear-gradient(180deg,rgba(63,41,205,.60),rgba(30,29,136,.31));
-  border-top:1px solid rgba(115,70,255,.45);
-  pointer-events:none;
-}
-.friends-v2-wave.wave-left {left:-15%;transform:rotate(4deg)}
-.friends-v2-wave.wave-right {right:-15%;transform:rotate(-5deg)}
-
 @media (max-width:390px) {
   .friends-v2 {
     padding-left:12px;
     padding-right:12px;
     gap:10px;
-  }
-  .friends-v2-code {
-    min-height:76px;
-    padding:12px;
-  }
-  .friends-v2-code button {
-    min-width:98px;
-    height:44px;
   }
   .friends-v2-tabs button {
     font-size:.62rem;
@@ -529,7 +420,6 @@ body:has(.friends-v2) [data-economy-hud] {
     min-width:205px;
   }
 }
-
 
 /* =========================================================
    Amis V3 — profil d'ami + liste haute + icône friends.png
@@ -551,37 +441,6 @@ body:has(.friends-v2) [data-economy-hud] {
   object-fit:contain;
   display:block;
   filter:drop-shadow(0 0 12px rgba(151,74,255,.30));
-}
-
-.friends-v3-list-populated {
-  min-height:100%;
-  align-content:start;
-  grid-auto-rows:max-content;
-  padding:10px;
-  border:1.3px solid #5140bf;
-  border-radius:22px;
-  background:linear-gradient(180deg,rgba(8,30,83,.82),rgba(5,23,66,.86));
-  box-shadow:inset 0 0 32px rgba(80,51,200,.05);
-}
-
-.friends-v3-friend-card {
-  width:100%;
-  min-height:72px;
-  text-align:left;
-  cursor:pointer;
-}
-
-.friends-v3-friend-card:active {
-  transform:scale(.992);
-}
-
-.friends-v3-card-chevron {
-  flex:0 0 24px;
-  color:#d4c5ff;
-  font-size:1.9rem;
-  font-weight:700;
-  line-height:1;
-  text-align:center;
 }
 
 .friends-v3-modal-backdrop {
@@ -761,12 +620,6 @@ body:has(.friends-v2) [data-economy-hud] {
   opacity:.45;
 }
 
-.friends-v3-action-icon {
-  width:24px;
-  text-align:center;
-  font-size:1rem;
-}
-
 @media (max-width:390px) {
   .friends-v3-modal-backdrop {
     padding:16px;
@@ -776,28 +629,6 @@ body:has(.friends-v2) [data-economy-hud] {
     padding-left:15px;
     padding-right:15px;
   }
-}
-
-
-.friends-v3-messages-btn {
-  width:46px;
-  height:46px;
-  margin-left:auto;
-  border:1px solid rgba(111,70,255,.42);
-  border-radius:14px;
-  display:grid;
-  place-items:center;
-  background:rgba(10,31,84,.72);
-  color:#b36bff;
-}
-
-.friends-v3-messages-btn svg {
-  width:24px;
-  height:24px;
-  fill:none;
-  stroke:currentColor;
-  stroke-width:1.9;
-  stroke-linejoin:round;
 }
 
 .friends-v3-modal-actions button > span:only-child {
@@ -810,7 +641,6 @@ body:has(.friends-v2) [data-economy-hud] {
   letter-spacing:.22em;
   font-size:.8rem;
 }
-
 
 /* =========================================================
    Amis V4 — optimisation 2026
@@ -1143,9 +973,6 @@ body:has(.friends-mobile) .economy-hud{display:none!important}
 html .friends-mobile{width:min(100%,480px)!important;min-height:100dvh!important;height:auto!important;padding:16px 14px 110px!important;margin:0 auto!important;background:radial-gradient(ellipse at top left,#33207070,transparent 65%),#09143d!important}
 .friends-mobile .friends-v2-header{display:grid!important;grid-template-columns:44px 1fr 44px!important;align-items:center!important;min-height:52px!important}
 .friends-mobile .friends-v2-title h1{font-size:30px!important;text-align:center;margin:0!important}
-.friends-mobile .friends-v2-code{border:1px solid #9149f5!important;border-radius:20px!important;padding:16px!important;margin:16px 0!important}
-.friends-mobile .friends-v2-code strong{font-size:26px!important}
-.friends-mobile .friends-v2-code button{min-height:46px!important;background:linear-gradient(110deg,#9035f6,#b642fa)!important}
 .friends-mobile .friends-v2-tabs{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:3px!important;padding:4px!important}
 .friends-mobile .friends-v2-tabs button{display:flex!important;align-items:center!important;justify-content:center!important;gap:3px!important;min-height:46px!important;padding:6px 3px!important;font-size:11px!important}
 .friends-mobile .friends-v2-tab-icon{width:18px!important;height:18px!important}
@@ -1186,12 +1013,6 @@ html body:has(.friends-mobile){overflow-x:hidden!important}
 html .friends-mobile,html .friends-mobile *{box-sizing:border-box!important;min-width:0}
 html .friends-mobile{width:100%!important;max-width:480px!important;min-width:0!important;padding:10px 12px 20px!important;overflow-x:clip!important}
 html .friends-mobile .friends-v2-header{margin:0!important;height:48px!important;min-height:48px!important}
-html .friends-mobile .friends-v2-code{width:100%!important;min-height:0!important;height:auto!important;padding:8px 10px!important;margin:8px 0 12px!important;border-radius:14px!important;gap:10px!important}
-html .friends-mobile .friends-v2-code>div{display:flex!important;align-items:center;gap:8px;flex-wrap:wrap}
-html .friends-mobile .friends-v2-code small{font-size:11px!important}
-html .friends-mobile .friends-v2-code strong{font-size:18px!important;letter-spacing:1px!important}
-html .friends-mobile .friends-v2-code button{min-width:0!important;min-height:36px!important;height:36px!important;padding:6px 10px!important;font-size:12px!important;gap:4px!important}
-html .friends-mobile .friends-v2-code button svg{width:18px!important;height:18px!important}
 html .friends-mobile :is(.friends-v2-tabs,.friends-v2-content,.friends-v4-friends-panel,.friends-v4-list,.friends-v4-card,.friends-v4-tools,.friends-v4-add-shortcut){width:100%!important;max-width:100%!important;min-width:0!important}
 html .friends-mobile .friends-v2-tabs{margin:0 0 10px!important;grid-template-columns:repeat(4,minmax(0,1fr))!important}
 html .friends-mobile .friends-v2-tabs button{font-size:10px!important;overflow-wrap:anywhere}
@@ -1277,8 +1098,6 @@ body:has(.chat-v1) {
 }
 
 body:has(.chat-v1) .economy-hud,
-body:has(.chat-v1) .economy-floating,
-body:has(.chat-v1) .wallet-hud,
 body:has(.chat-v1) [data-economy-hud] {
   display:none !important;
 }
@@ -1464,12 +1283,6 @@ body:has(.chat-v1) [data-economy-hud] {
   min-width:220px;min-height:52px;border:1px solid #a75fff;border-radius:16px;
   background:linear-gradient(110deg,#7834ec,#9a43ff);color:white;font-weight:900;
 }
-
-.chat-footer {
-  display:flex;flex-direction:column;align-items:center;gap:2px;
-}
-.chat-footer img {width:42px;height:auto}
-.chat-footer small {color:#9589d1;font-size:.5rem}
 
 .chat-person {
   min-width:0;
