@@ -65,13 +65,13 @@ function parse(oid, s) {
 }
 
 class Conn {
-  constructor() { this.buf = Buffer.alloc(0); this.queue = []; this.cur = null; this.ready = false; this.waiters = []; }
+  constructor(db = DB) { this.db = db; this.buf = Buffer.alloc(0); this.queue = []; this.cur = null; this.ready = false; this.waiters = []; }
   open() {
     return new Promise((resolve, reject) => {
       const sock = this.sock = net.createConnection(SOCKET);
       sock.on("error", reject);
       sock.on("connect", () => {
-        const params = Buffer.from(`user\0${USER}\0database\0${DB}\0client_encoding\0UTF8\0\0`);
+        const params = Buffer.from(`user\0${USER}\0database\0${this.db}\0client_encoding\0UTF8\0\0`);
         const head = Buffer.alloc(8); head.writeInt32BE(8 + params.length, 0); head.writeInt32BE(196608, 4);
         sock.write(Buffer.concat([head, params]));
       });
@@ -125,10 +125,15 @@ class Conn {
 }
 
 class Pool extends EventEmitter {
-  constructor() { super(); this.idle = []; this.all = []; this.waiting = []; this.max = 10; this.totalCount = 0; }
+  constructor(config = {}) {
+    super(); this.idle = []; this.all = []; this.waiting = []; this.max = 10; this.totalCount = 0;
+    // Adresse « postgres://…@pgtest/<base> » : base choisie explicitement (tests à deux bases).
+    this.db = DB;
+    try { const u = new URL(String(config.connectionString || "")); if (u.hostname === "pgtest") this.db = u.pathname.slice(1); } catch {}
+  }
   async acquire() {
     if (this.idle.length) return this.idle.pop();
-    if (this.all.length < this.max) { const c = new Conn(); this.all.push(c); this.totalCount = this.all.length; return c.open(); }
+    if (this.all.length < this.max) { const c = new Conn(this.db); this.all.push(c); this.totalCount = this.all.length; return c.open(); }
     return new Promise(r => this.waiting.push(r));
   }
   releaseConn(c) { const w = this.waiting.shift(); if (w) w(c); else this.idle.push(c); }

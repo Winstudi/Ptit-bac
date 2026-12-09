@@ -92,6 +92,14 @@ async function scalar(client, sql) {
   }
 }
 
+/** Relevé sur une connexion déjà dans une transaction (lecture seule). */
+async function collect(client) {
+  const metrics = {}, integrity = {};
+  for (const [name, sql] of METRICS) metrics[name] = await scalar(client, sql);
+  for (const [name, sql] of INTEGRITY) integrity[name] = await scalar(client, sql);
+  return { takenAt: new Date().toISOString(), metrics, integrity };
+}
+
 async function snapshot() {
   const url = process.argv.includes("--use-service-database")
     ? String(process.env.DATABASE_URL || "")
@@ -102,11 +110,9 @@ async function snapshot() {
   const client = await db.getPool().connect();
   try {
     await client.query("BEGIN READ ONLY");
-    const metrics = {}, integrity = {};
-    for (const [name, sql] of METRICS) metrics[name] = await scalar(client, sql);
-    for (const [name, sql] of INTEGRITY) integrity[name] = await scalar(client, sql);
+    const result = await collect(client);
     await client.query("ROLLBACK");
-    return { takenAt: new Date().toISOString(), metrics, integrity };
+    return result;
   } finally {
     client.release();
     await db.getPool().end?.();
@@ -162,4 +168,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch(error => { console.error("Erreur :", error.message); process.exitCode = 1; });
-module.exports = { snapshot, compare, METRICS, INTEGRITY };
+module.exports = { snapshot, collect, compare, METRICS, INTEGRITY };

@@ -39,3 +39,19 @@ test("fonctions C et D fermées par défaut", () => {
   assert.equal(purgeEnabled({}), false);
   assert.equal(mergeEnabled({}), false);
 });
+
+test("répétition Render : lecture seule sur la source, jamais de DATABASE_URL", () => {
+  const { READ_ONLY_SQL } = require("./scripts/render-rehearsal.cjs");
+  for (const sql of ["SELECT 1", "  show transaction_read_only", "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY", "ROLLBACK TO SAVEPOINT m"]) {
+    assert.ok(READ_ONLY_SQL.test(sql), sql);
+  }
+  for (const sql of ["UPDATE users SET x=1", "INSERT INTO t VALUES(1)", "DELETE FROM t", "ALTER TABLE t ADD c int", "WITH x AS (DELETE FROM t) SELECT 1", "CREATE TABLE t()", "SET default_transaction_read_only=off"]) {
+    assert.equal(READ_ONLY_SQL.test(sql), false, sql);
+  }
+  const script = path.join(__dirname, "scripts", "render-rehearsal.cjs");
+  const run = env => spawnSync(process.execPath, [script], { env: { PATH: process.env.PATH, ...env }, encoding: "utf8" });
+  const withDb = run({ REHEARSAL_SOURCE_URL: "postgres://source", REHEARSAL_COPY_CONFIRMED: "oui", DATABASE_URL: "postgres://prod" });
+  assert.match(withDb.stdout, /DATABASE_URL/);
+  assert.notEqual(withDb.status, 0);
+  assert.notEqual(run({ REHEARSAL_SOURCE_URL: "postgres://source" }).status, 0, "confirmation exigée");
+});
