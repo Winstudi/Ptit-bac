@@ -355,7 +355,8 @@ function createAccountAuthService(options = {}) {
     }
   }
 
-  async function login({ email, password, deviceLabel = "" }) {
+  /** Vérifie e-mail + mot de passe ; { ok, row } ou une erreur neutre. */
+  async function checkCredentials({ email, password }) {
     const emailNormalized = normalizeEmail(email);
     if (!validEmail(emailNormalized) || !String(password || "")) {
       return { ok:false, error:"E-mail ou mot de passe incorrect." };
@@ -399,7 +400,39 @@ function createAccountAuthService(options = {}) {
     if (row.admin_banned) {
       return { ok:false, code:"account_suspended", error:"Ce compte est actuellement suspendu." };
     }
+    return { ok:true, row };
+  }
 
+  /** Authentifie un compte sans ouvrir de session (ex. aperçu de fusion). */
+  async function verifyCredentials({ email, password }) {
+    const checked = await checkCredentials({ email, password });
+    if (!checked.ok) return checked;
+    return { ok:true, userId:String(checked.row.user_id), accountId:String(checked.row.account_id) };
+  }
+
+  async function login({ email, password, deviceLabel = "" }) {
+    const checked = await checkCredentials({ email, password });
+    if (!checked.ok) return checked;
+    return openAccountSession(checked.row, deviceLabel, "login");
+  }
+
+  /** Session de compte pour cet appareil, après une authentification réussie. */
+  async function openSessionForUser(userId, { deviceLabel = "", reason = "login" } = {}) {
+    const db = await schema();
+    const result = await db.query(
+      `SELECT a.id AS account_id, a.user_id, a.email_display, a.profile_completed,
+              u.username, u.avatar, u.friend_code, u.wallet_token, u.admin_banned
+         FROM public.ptitbac_accounts a JOIN public.users u ON u.id=a.user_id
+        WHERE a.user_id=$1 LIMIT 1`,
+      [String(userId || "")]
+    );
+    if (!result.rowCount) return { ok:false, error:"Compte introuvable." };
+    if (result.rows[0].admin_banned) return { ok:false, code:"account_suspended", error:"Ce compte est actuellement suspendu." };
+    return openAccountSession(result.rows[0], deviceLabel, reason);
+  }
+
+  async function openAccountSession(row, deviceLabel, reason) {
+    const db = await schema();
     const client = await db.connect();
     try {
       await client.query("BEGIN");
@@ -412,7 +445,7 @@ function createAccountAuthService(options = {}) {
       );
 
       const session = await createSession(client, { userId:row.user_id, accountId:row.account_id, kind:"account", deviceLabel });
-      await logSecurity(client, row.user_id, "login", { device:deviceLabel });
+      await logSecurity(client, row.user_id, reason, { device:deviceLabel });
       await client.query(
         `UPDATE public.ptitbac_accounts
             SET last_login_at=now(), updated_at=now()
@@ -471,6 +504,9 @@ function createAccountAuthService(options = {}) {
               u.wallet_token,
               u.admin_banned,
               u.merged_into,
+              u.deleted_at,
+              u.inactive_marked_at,
+              u.deletion_scheduled_for,
               w.coins,
               w.gems
          FROM public.ptitbac_auth_sessions s
@@ -494,6 +530,9 @@ function createAccountAuthService(options = {}) {
     if (row.merged_into) {
       return { ok:false, code:"session_revoked", error:"Ce profil a été rattaché à un compte. Connecte-toi à ce compte." };
     }
+    if (row.deleted_at) {
+      return { ok:false, code:"session_revoked", error:"Ce profil a été supprimé." };
+    }
 
     // Session glissante : prolongée à l'usage, au plus une écriture par heure.
     const ttl = options.sessionTtlMs ? sessionTtlMs : sessionTtl(row.session_kind);
@@ -504,14 +543,19 @@ function createAccountAuthService(options = {}) {
         : `UPDATE public.ptitbac_auth_sessions SET last_seen_at=now() WHERE id=$1`,
       renew ? [row.session_id, new Date(Date.now() + ttl)] : [row.session_id]
     );
+    // Activité : un invité marqué inactif qui revient est conservé.
     await db.query(
-      `UPDATE public.users SET last_seen=now(), last_active_at=now() WHERE id=$1`,
+      `UPDATE public.users SET last_seen=now(), last_active_at=now(), inactive_marked_at=NULL WHERE id=$1`,
       [row.user_id]
     );
 
     return {
       ok:true,
-      account: accountPayload({ ...row, kind: row.user_kind }, raw)
+      account: {
+        ...accountPayload({ ...row, kind: row.user_kind }, raw),
+        deletionScheduledFor: row.deletion_scheduled_for ? new Date(row.deletion_scheduled_for).toISOString() : null,
+        keptAfterInactivity: !!row.inactive_marked_at
+      }
     };
   }
 
@@ -559,7 +603,7 @@ function createAccountAuthService(options = {}) {
     try {
       await client.query("BEGIN");
       let found = await client.query(
-        `SELECT u.id, u.admin_banned, u.merged_into,
+        `SELECT u.id, u.admin_banned, u.merged_into, u.deleted_at,
                 EXISTS(SELECT 1 FROM public.ptitbac_accounts a WHERE a.user_id=u.id) AS has_account
            FROM public.users u WHERE u.wallet_token=$1 LIMIT 1 FOR UPDATE`,
         [wallet]
@@ -572,6 +616,10 @@ function createAccountAuthService(options = {}) {
       if (row?.admin_banned) {
         await client.query("ROLLBACK");
         return { ok:false, code:"account_suspended", error:"Ce compte est actuellement suspendu." };
+      }
+      if (row?.deleted_at) {
+        await client.query("ROLLBACK");
+        return { ok:false, code:"session_revoked", error:"Ce profil a été supprimé." };
       }
       if (row?.merged_into) {
         await client.query("ROLLBACK");
@@ -591,7 +639,7 @@ function createAccountAuthService(options = {}) {
         );
         row = found.rows[0];
       }
-      await client.query(`UPDATE public.users SET kind='guest', last_active_at=now() WHERE id=$1 AND kind<>'account'`, [row.id]);
+      await client.query(`UPDATE public.users SET kind='guest', last_active_at=now(), inactive_marked_at=NULL WHERE id=$1 AND kind<>'account'`, [row.id]);
       const session = await createSession(client, { userId:row.id, kind:"guest", deviceLabel });
       await logSecurity(client, row.id, "guest_session_from_wallet", {});
       const account = await payloadFor(client, row.id, session.raw);
@@ -628,12 +676,12 @@ function createAccountAuthService(options = {}) {
     try {
       await client.query("BEGIN");
       const user = await client.query(
-        `SELECT id, kind, admin_banned, merged_into, profile_completed
+        `SELECT id, kind, admin_banned, merged_into, deleted_at, profile_completed
            FROM public.users WHERE id=$1 FOR UPDATE`,
         [safeUserId]
       );
       const row = user.rows[0];
-      if (!row || row.merged_into) {
+      if (!row || row.merged_into || row.deleted_at) {
         await client.query("ROLLBACK");
         return { ok:false, code:"session_required", error:"Profil invité introuvable." };
       }
@@ -811,6 +859,8 @@ function createAccountAuthService(options = {}) {
     register,
     login,
     resume,
+    verifyCredentials,
+    openSessionForUser,
     createGuest,
     legacyGuest,
     upgradeGuest,

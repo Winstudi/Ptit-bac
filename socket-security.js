@@ -98,6 +98,26 @@ const EVENT_POLICIES = Object.freeze({
     message: "Trop de créations de compte. Réessaie plus tard."
   }),
 
+  "auth:features": Object.freeze({ limit: 20, windowMs: 60_000, scope: "socket", message: "Trop de requêtes." }),
+  // Fusion : le mot de passe du compte est vérifié, comme une connexion.
+  "auth:mergePreview": Object.freeze({ limit: 6, windowMs: 15 * 60_000, scope: "network", message: "Trop de tentatives. Réessaie plus tard." }),
+  "auth:mergeConfirm": Object.freeze({ limit: 5, windowMs: 15 * 60_000, scope: "socket", message: "Trop de tentatives. Réessaie plus tard." }),
+  // Lot C — e-mails : limites basses, réponses neutres côté service.
+  "auth:verifyEmailSend": Object.freeze({ limit: 3, windowMs: 15 * 60_000, scope: "network", message: "Trop de demandes. Réessaie plus tard." }),
+  "auth:verifyEmail": Object.freeze({ limit: 10, windowMs: 15 * 60_000, scope: "network", message: "Trop de tentatives. Réessaie plus tard." }),
+  "auth:passwordForgot": Object.freeze({ limit: 3, windowMs: 15 * 60_000, scope: "network", message: "Trop de demandes. Réessaie plus tard." }),
+  "auth:passwordReset": Object.freeze({ limit: 10, windowMs: 15 * 60_000, scope: "network", message: "Trop de tentatives. Réessaie plus tard." }),
+  "auth:passwordChange": Object.freeze({ limit: 5, windowMs: 15 * 60_000, scope: "network", message: "Trop de tentatives. Réessaie plus tard." }),
+  "auth:emailChange": Object.freeze({ limit: 3, windowMs: 15 * 60_000, scope: "network", message: "Trop de demandes. Réessaie plus tard." }),
+  "auth:emailChangeConfirm": Object.freeze({ limit: 10, windowMs: 15 * 60_000, scope: "network", message: "Trop de tentatives. Réessaie plus tard." }),
+  // Lot D — appareils et données.
+  "auth:devices": Object.freeze({ limit: 20, windowMs: 60_000, scope: "socket", message: "Trop de requêtes." }),
+  "auth:revokeSession": Object.freeze({ limit: 20, windowMs: 60_000, scope: "socket", message: "Trop de requêtes." }),
+  "auth:revokeOtherSessions": Object.freeze({ limit: 5, windowMs: 60_000, scope: "socket", message: "Trop de requêtes." }),
+  "auth:exportData": Object.freeze({ limit: 3, windowMs: 60 * 60_000, scope: "network", message: "Trop d’exports. Réessaie plus tard." }),
+  "auth:deleteRequest": Object.freeze({ limit: 3, windowMs: 60 * 60_000, scope: "network", message: "Trop de demandes. Réessaie plus tard." }),
+  "auth:deleteCancel": Object.freeze({ limit: 10, windowMs: 60 * 60_000, scope: "socket", message: "Trop de demandes." }),
+
   "auth:resume": Object.freeze({
     limit: 30,
     windowMs: 60_000,

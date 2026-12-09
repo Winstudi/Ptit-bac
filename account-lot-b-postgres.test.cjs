@@ -40,7 +40,6 @@ function setup() {
 
 const PW = "MotDePasse-Test-123";
 const q = (sql, params) => db.getPool().query(sql, params);
-const fullPolicy = { coins: "keep_target", gems: "keep_target", xp: "keep_target", lives: "keep_target", stats: "keep_target", quests: "keep_target", rewards: "keep_target" };
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 test("lot B — PostgreSQL", { skip }, async t => {
@@ -128,39 +127,153 @@ test("lot B — PostgreSQL", { skip }, async t => {
     assert.equal(r.code, "session_required");
   });
 
-  await t.test("fusion : désactivée par défaut, règles obligatoires", async () => {
+  await t.test("fusion : désactivée par défaut", async () => {
     const off = require("./identity-merge.js").createProfileMerge({ getPool: db.getPool, env: {} });
-    assert.equal((await off.merge({ sourceUserId: "x", targetUserId: "y", policy: fullPolicy })).code, "merge_disabled");
-    assert.equal((await merge.merge({ sourceUserId: "x", targetUserId: "y", policy: { coins: "keep_target" } })).code, "policy_required");
-    assert.equal((await merge.merge({ sourceUserId: "x", targetUserId: "y", policy: { ...fullPolicy, coins: "sum" } })).code, "policy_required");
+    assert.equal((await off.merge({ sourceUserId: "x", targetUserId: "y" })).code, "merge_disabled");
   });
 
-  await t.test("fusion keep_target : pas de duplication, une seule fois, sessions fermées", async () => {
+  // Invité et compte avec des données des deux côtés.
+  async function pair(label) {
     const g = await auth.createGuest({});
-    const a = await auth.register({ email: `cible-${uid()}@example.com`, password: PW, username: "Cible" });
-    await q("UPDATE public.ptitbac_wallets SET coins=500, gems=40 WHERE token=$1", [g.account.walletToken]);
-    await q("UPDATE public.ptitbac_wallets SET coins=100, gems=5 WHERE token=$1", [a.account.walletToken]);
-    const item = ["avatar", "a7"];
-    await q("INSERT INTO public.ptitbac_inventory_items(wallet_token,item_type,item_id,source) VALUES($1,$2,$3,'test'),($4,$2,$3,'test'),($1,$2,'a8','test')",
-      [g.account.walletToken, ...item, a.account.walletToken]);
+    const email = `${label}-${uid()}@example.com`;
+    const a = await auth.register({ email, password: PW, username: "Cible" });
+    return { g, a, email, S: g.account.walletToken, T: a.account.walletToken };
+  }
+  const ev = (key, wallet, rank, trophies = 0) => q(
+    `INSERT INTO public.ptitbac_progression_events(event_key,wallet_token,room_code,xp_delta,trophy_delta,before_total_xp,after_total_xp,before_level,after_level,rank,valid_answers,rounds)
+     VALUES($1,$2,'ROOM',10,$4,0,10,1,1,$3,3,3)`, [key, wallet, rank, trophies]);
 
-    const runs = await Promise.all([1, 2, 3].map(() => merge.merge({ sourceUserId: g.account.userId, targetUserId: a.account.userId, policy: fullPolicy })));
+  await t.test("fusion : maximum pièces/gemmes/XP/vies, stats sans parties en double", async () => {
+    const { g, a, S, T } = await pair("max");
+    await q("UPDATE public.ptitbac_wallets SET coins=500, gems=5 WHERE token=$1", [S]);
+    await q("UPDATE public.ptitbac_wallets SET coins=100, gems=40 WHERE token=$1", [T]);
+    await q("INSERT INTO public.ptitbac_progression(wallet_token,total_xp,trophies,completed_games,wins) VALUES($1,900,7,3,2),($2,300,4,5,1) ON CONFLICT(wallet_token) DO UPDATE SET total_xp=EXCLUDED.total_xp,trophies=EXCLUDED.trophies,completed_games=EXCLUDED.completed_games,wins=EXCLUDED.wins", [S, T]);
+    await q("UPDATE public.users SET lives=CASE WHEN id=$1 THEN 5 ELSE 2 END WHERE id IN ($1,$2)", [g.account.userId, a.account.userId]);
+    // Une partie jouée par les deux profils (même salle, même partie), deux par l'invité seul.
+    await ev(`game-xp:AAAA:s1:p1`, S, 1, 3);
+    await ev(`game-xp:AAAA:s1:p2`, T, 2, 0);
+    await ev(`game-xp:BBBB:s2:p1`, S, 1, 2);
+    await ev(`game-xp:CCCC:s3:p1`, S, 2, 2);
+
+    const r = await merge.merge({ sourceUserId: g.account.userId, targetUserId: a.account.userId });
+    assert.ok(r.ok, JSON.stringify(r));
+    const w = await q("SELECT coins, gems FROM public.ptitbac_wallets WHERE token=$1", [T]);
+    assert.equal(Number(w.rows[0].coins), 500);
+    assert.equal(Number(w.rows[0].gems), 40);
+    const p = (await q("SELECT * FROM public.ptitbac_progression WHERE wallet_token=$1", [T])).rows[0];
+    assert.equal(Number(p.total_xp), 900, "XP la plus élevée");
+    assert.equal(r.summary.xp.level, require("./progression-service.js").progressionFromTotalXp(900).level, "niveau recalculé");
+    assert.equal(Number(p.completed_games), 5 + (3 - 1), "partie commune comptée une fois");
+    assert.equal(Number(p.wins), 1 + (2 - 1));
+    assert.equal(Number(p.trophies), 4 + (7 - 3));
+    const lives = await q("SELECT lives FROM public.users WHERE id=$1", [a.account.userId]);
+    assert.equal(Number(lives.rows[0].lives), 5, "vies : maximum, plafonné à 5");
+    const events = await q("SELECT count(*)::int n FROM public.ptitbac_progression_events WHERE wallet_token=$1 AND event_key LIKE 'game-xp:%'", [T]);
+    assert.equal(events.rows[0].n, 3, "parties distinctes recopiées pour les quêtes");
+    const guestWallet = await q("SELECT coins FROM public.ptitbac_wallets WHERE token=$1", [S]);
+    assert.equal(Number(guestWallet.rows[0].coins), 500, "données invité conservées");
+  });
+
+  await t.test("fusion : récompenses réclamées une seule fois, achats sans doublon", async () => {
+    const { g, a, S, T } = await pair("claims");
+    await q("INSERT INTO public.ptitbac_level_reward_claims(wallet_token,level,reward_type) VALUES($1,2,'coins'),($1,3,'coins'),($2,2,'coins')", [S, T]);
+    await q("INSERT INTO public.ptitbac_quest_claims(wallet_token,rotation_key,quest_id,xp_reward) VALUES($1,'R1','q1',10)", [S]);
+    await q("INSERT INTO public.ptitbac_quest_chest_claims(wallet_token,cycle_no) VALUES($1,1)", [S]);
+    await q("INSERT INTO public.ptitbac_reward_claims(wallet_token,claim_key,chest_type,result) VALUES($1,'k1','bronze','{}'),($2,'k1','bronze','{}')", [S, T]);
+    await q("INSERT INTO public.ptitbac_shop_daily_claims(wallet_token,rotation_key,result) VALUES($1,'d1','{}')", [S]);
+    const p = (id, w, item) => q(`INSERT INTO public.ptitbac_shop_purchases(id,wallet_token,offer_id,item_key,currency,price_paid,request_id) VALUES($1,$2,'o',$3,'coins',10,$1)`, [id, w, item]);
+    await p(`ps1-${uid()}`, S, "frame:or"); await p(`ps2-${uid()}`, S, "tag:roi"); await p(`pt1-${uid()}`, T, "frame:or");
+    await q("INSERT INTO public.ptitbac_player_quests(wallet_token,rotation_key,quest_id,starts_at_ms,slot) VALUES($1,'R1','q1',1,0),($1,'R2','q2',2,0),($2,'R2','q9',2,0)", [S, T]);
+
+    const r = await merge.merge({ sourceUserId: g.account.userId, targetUserId: a.account.userId });
+    assert.ok(r.ok, JSON.stringify(r));
+    const levels = await q("SELECT level FROM public.ptitbac_level_reward_claims WHERE wallet_token=$1 ORDER BY level", [T]);
+    assert.deepEqual(levels.rows.map(x => Number(x.level)), [2, 3], "niveau 3 réclamé côté invité : plus réclamable");
+    // Une seconde réclamation est refusée par la clé primaire, comme en jeu.
+    await assert.rejects(q("INSERT INTO public.ptitbac_level_reward_claims(wallet_token,level,reward_type) VALUES($1,3,'coins')", [T]));
+    for (const [table, n] of [["ptitbac_quest_claims", 1], ["ptitbac_quest_chest_claims", 1], ["ptitbac_reward_claims", 1], ["ptitbac_shop_daily_claims", 1]]) {
+      const c = await q(`SELECT count(*)::int n FROM public.${table} WHERE wallet_token=$1`, [T]);
+      assert.equal(c.rows[0].n, n, table);
+    }
+    const items = await q("SELECT item_key FROM public.ptitbac_shop_purchases WHERE wallet_token=$1 ORDER BY item_key", [T]);
+    assert.deepEqual(items.rows.map(x => x.item_key), ["frame:or", "tag:roi"], "objet acheté des deux côtés : un seul achat");
+    const quests = await q("SELECT rotation_key, quest_id FROM public.ptitbac_player_quests WHERE wallet_token=$1 ORDER BY rotation_key", [T]);
+    assert.deepEqual(quests.rows.map(x => x.rotation_key + ":" + x.quest_id), ["R1:q1", "R2:q9"], "quêtes du compte gardées, rotation manquante ajoutée");
+  });
+
+  await t.test("fusion : simultanée → une seule, sessions invité fermées, jamais deux fois", async () => {
+    const { g, a, S, T } = await pair("conc");
+    await q("INSERT INTO public.ptitbac_inventory_items(wallet_token,item_type,item_id,source) VALUES($1,'avatar','a7','t'),($2,'avatar','a7','t'),($1,'avatar','a8','t')", [S, T]);
+    const runs = await Promise.all([1, 2, 3, 4].map(() => merge.merge({ sourceUserId: g.account.userId, targetUserId: a.account.userId })));
     assert.equal(runs.filter(r => r.ok).length, 1, JSON.stringify(runs.map(r => r.code || "ok")));
-    const done = runs.find(r => r.ok);
-    assert.equal(done.summary.itemsAdded, 1, "objet déjà possédé non dupliqué");
-
-    const wallets = await q("SELECT token, coins, gems FROM public.ptitbac_wallets WHERE token = ANY($1::text[])", [[g.account.walletToken, a.account.walletToken]]);
-    const byToken = Object.fromEntries(wallets.rows.map(r => [r.token, r]));
-    assert.equal(Number(byToken[a.account.walletToken].coins), 100, "pièces du compte inchangées");
-    assert.equal(Number(byToken[a.account.walletToken].gems), 5);
-    assert.equal(Number(byToken[g.account.walletToken].coins), 500, "pièces invité archivées, pas supprimées");
-
-    const items = await q("SELECT count(*)::int n FROM public.ptitbac_inventory_items WHERE wallet_token=$1", [a.account.walletToken]);
+    assert.ok(runs.filter(r => !r.ok).every(r => r.code === "already_merged"));
+    const items = await q("SELECT count(*)::int n FROM public.ptitbac_inventory_items WHERE wallet_token=$1", [T]);
     assert.equal(items.rows[0].n, 2);
+    const tx = await q("SELECT count(*)::int n FROM public.economy_transactions WHERE wallet_token=$1 AND kind='PROFILE_MERGE'", [T]);
+    assert.equal(tx.rows[0].n, 1);
     assert.equal((await auth.resume({ sessionToken: g.account.sessionToken })).ok, false, "session invité fermée");
-    assert.equal((await auth.legacyGuest({ walletToken: g.account.walletToken })).ok, false, "ancien jeton invité refusé");
-    const again = await merge.merge({ sourceUserId: g.account.userId, targetUserId: a.account.userId, policy: fullPolicy });
-    assert.equal(again.code, "already_merged");
+    assert.equal((await auth.legacyGuest({ walletToken: S })).ok, false, "ancien jeton invité refusé");
+    assert.equal((await merge.merge({ sourceUserId: g.account.userId, targetUserId: a.account.userId })).code, "already_merged");
+  });
+
+  await t.test("fusion : refus compte → compte, invité → invité, profil suspendu", async () => {
+    const { g, a } = await pair("refus");
+    const b = await auth.register({ email: `b-${uid()}@example.com`, password: PW, username: "Autre" });
+    const g2 = await auth.createGuest({});
+    assert.equal((await merge.merge({ sourceUserId: b.account.userId, targetUserId: a.account.userId })).code, "source_not_guest");
+    assert.equal((await merge.merge({ sourceUserId: g.account.userId, targetUserId: g2.account.userId })).code, "target_not_account");
+    await q("UPDATE public.users SET admin_banned=true WHERE id=$1", [a.account.userId]);
+    assert.equal((await merge.merge({ sourceUserId: g.account.userId, targetUserId: a.account.userId })).code, "account_suspended");
+  });
+
+  await t.test("fusion : échec d'une catégorie → rien n'est modifié, catégorie signalée", async () => {
+    const { g, a, S, T } = await pair("echec");
+    await q("UPDATE public.ptitbac_wallets SET coins=900 WHERE token=$1", [S]);
+    await q("UPDATE public.ptitbac_wallets SET coins=10 WHERE token=$1", [T]);
+    // Panne simulée sur les récompenses (table renommée le temps du test).
+    await q("ALTER TABLE public.ptitbac_shop_daily_claims RENAME TO ptitbac_shop_daily_claims_tmp");
+    let r;
+    try { r = await merge.merge({ sourceUserId: g.account.userId, targetUserId: a.account.userId }); }
+    finally { await q("ALTER TABLE public.ptitbac_shop_daily_claims_tmp RENAME TO ptitbac_shop_daily_claims"); }
+    assert.equal(r.code, "merge_failed");
+    assert.equal(r.category, "rewards");
+    const w = await q("SELECT coins FROM public.ptitbac_wallets WHERE token=$1", [T]);
+    assert.equal(Number(w.rows[0].coins), 10, "pièces du compte inchangées");
+    const u = await q("SELECT merged_into FROM public.users WHERE id=$1", [g.account.userId]);
+    assert.equal(u.rows[0].merged_into, null);
+    assert.ok((await auth.resume({ sessionToken: g.account.sessionToken })).ok, "invité toujours utilisable");
+    // Après réparation, la fusion fonctionne.
+    assert.ok((await merge.merge({ sourceUserId: g.account.userId, targetUserId: a.account.userId })).ok);
+  });
+
+  await t.test("fusion via le socket : deux authentifications, confirmation, ticket unique", async () => {
+    const installAccountAuth = require("./auth-hook.js");
+    const io = { handlers: {}, on(e, h) { this.handlers[e] = h; } };
+    installAccountAuth(io, { getPool: db.getPool, env: { PTITBAC_PROFILE_MERGE: "1" } });
+    const socket = { id: "sock1", data: {}, handshake: { headers: {} }, handlers: {}, on(e, h) { this.handlers[e] = h; }, emit() {} };
+    io.handlers.connection(socket);
+    const call = (e, p) => new Promise(res => socket.handlers[e](p, res));
+    const { a, email, S, T } = await pair("socket");
+    const g = await call("auth:guest", {});
+    assert.ok(g.ok, JSON.stringify(g));
+    await q("UPDATE public.ptitbac_wallets SET gems=77 WHERE token=$1", [g.account.walletToken]);
+    assert.equal((await call("auth:mergeConfirm", { ticket: "x", confirm: true })).code, "confirmation_required");
+    assert.equal((await call("auth:mergePreview", { email, password: "mauvais-mdp" })).ok, false, "mot de passe du compte exigé");
+    const preview = await call("auth:mergePreview", { email, password: PW });
+    assert.ok(preview.ok, JSON.stringify(preview));
+    assert.equal(preview.result.gems, 77);
+    assert.equal((await call("auth:mergeConfirm", { ticket: preview.ticket })).code, "confirmation_required", "confirmation explicite exigée");
+    const [first, second] = await Promise.all([
+      call("auth:mergeConfirm", { ticket: preview.ticket, confirm: true }),
+      call("auth:mergeConfirm", { ticket: preview.ticket, confirm: true })
+    ]);
+    assert.equal([first, second].filter(r => r.ok).length, 1, "double clic : une seule fusion");
+    const ok = first.ok ? first : second;
+    assert.equal(ok.account.userId, a.account.userId, "appareil connecté au compte");
+    assert.equal(ok.account.kind, "account");
+    const gems = await q("SELECT gems FROM public.ptitbac_wallets WHERE token=$1", [T]);
+    assert.equal(Number(gems.rows[0].gems), 77);
+    void S;
   });
 
   await t.test("sessions : au plus 10 actives par joueur", async () => {

@@ -32,6 +32,10 @@ function headerOf(headers, name) {
   return safe(Array.isArray(value) ? value[0] : value);
 }
 
+function ipOnly(value) {
+  return require("node:net").isIP(value) ? value : "";
+}
+
 function forwardedList(headers) {
   return String(headerOf(headers, "x-forwarded-for") || "")
     .split(",").map(value => safe(value)).filter(Boolean);
@@ -45,8 +49,9 @@ function candidates({ headers = {}, address = "" } = {}) {
     xff,
     "xff-first": xff[0] || "",
     "xff-last": xff.at(-1) || "",
-    "cf-connecting-ip": headerOf(headers, "cf-connecting-ip"),
-    "true-client-ip": headerOf(headers, "true-client-ip")
+    // Posés par Cloudflare : seule une adresse IP valide est retenue.
+    "cf-connecting-ip": ipOnly(headerOf(headers, "cf-connecting-ip")),
+    "true-client-ip": ipOnly(headerOf(headers, "true-client-ip"))
   };
 }
 

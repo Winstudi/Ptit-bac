@@ -39,8 +39,33 @@ function installAccountAuth(io, options = {}) {
   if (io.__ptitBacAccountAuthInstalled) return io.__ptitBacAccountAuthInstalled;
 
   const service = options.service || createAccountAuthService(options);
+  const crypto = require("node:crypto");
+  const { createProfileMerge, mergeEnabled } = require("./identity-merge.js");
+  const profileMerge = options.profileMerge || createProfileMerge({
+    getPool: () => (options.getPool || (() => require("./db.js").getPool()))(),
+    env: options.env || process.env,
+    invalidate: invalidateWallet
+  });
+  const { createAccountEmailFlows } = require("./identity/email-flows.js");
+  const { createAccountData } = require("./identity/account-data.js");
+  const sharedPool = () => (options.getPool || (() => require("./db.js").getPool()))();
+  const emailFlows = options.emailFlows || createAccountEmailFlows({ getPool: sharedPool, env: options.env || process.env, invalidateWallet });
+  const accountData = options.accountData || createAccountData({ getPool: sharedPool, env: options.env || process.env, invalidateWallet });
+  // Tickets de fusion : délivrés après authentification des DEUX profils,
+  // valables 10 min, pour ce seul socket, utilisables une seule fois.
+  const mergeTickets = new Map();
+  const MERGE_TICKET_MS = 10 * 60_000;
+  function pruneTickets(at = Date.now()) {
+    for (const [key, ticket] of mergeTickets) if (ticket.expiresAt <= at) mergeTickets.delete(key);
+  }
   const loginGuard = options.loginGuard || createLoginGuard();
   const database = options.getPool || (() => require("./db.js").getPool());
+
+  // Lien de vérification envoyé à l'inscription, seulement si l'envoi existe.
+  function sendWelcomeVerification(userId) {
+    if (!userId || !emailFlows.enabled()) return;
+    emailFlows.requestVerification({ userId }).catch(error => console.error("Vérification e-mail :", error?.message || error));
+  }
 
   function reply(ack, payload) {
     if (typeof ack === "function") ack(payload);
@@ -137,8 +162,138 @@ function installAccountAuth(io, options = {}) {
           email: payload.email,
           password: payload.password
         });
-        if (result?.ok && result.account) await bindAccountToSocket(socket, result.account);
+        if (result?.ok && result.account) {
+          await bindAccountToSocket(socket, result.account);
+          sendWelcomeVerification(result.account.userId);
+        }
         return result;
+      });
+    });
+
+    // --- Lot C : e-mails du compte ---------------------------------------------
+    const needAccount = () => (socket.data.sessionKind === "account" && socket.data.accountUserId && socket.data.accountSessionToken)
+      ? null : { ok:false, code:"session_required", error:"Connecte-toi à ton compte." };
+    const needSession = () => (socket.data.accountUserId && socket.data.accountSessionToken)
+      ? null : { ok:false, code:"session_required", error:"Reconnecte-toi à ton profil." };
+
+    socket.on("auth:verifyEmailSend", (_payload, ack) => run(ack, async () =>
+      needAccount() || emailFlows.requestVerification({ userId: socket.data.accountUserId })));
+    socket.on("auth:verifyEmail", (payload = {}, ack) => run(ack, () => emailFlows.verifyEmail({ token: payload.token })));
+    socket.on("auth:passwordForgot", (payload = {}, ack) => run(ack, () => emailFlows.forgotPassword({ email: payload.email })));
+    socket.on("auth:passwordReset", (payload = {}, ack) => run(ack, () =>
+      emailFlows.resetPassword({ token: payload.token, password: payload.password })));
+    socket.on("auth:passwordChange", (payload = {}, ack) => run(ack, async () => {
+      const missing = needAccount();
+      if (missing) return missing;
+      const key = `user:${socket.data.accountUserId}`;
+      if (loginGuard.blockedFor(key)) return { ok:false, code:"too_many_attempts", error:"Trop d’essais. Réessaie plus tard." };
+      const result = await emailFlows.changePassword({
+        userId: socket.data.accountUserId,
+        sessionToken: socket.data.accountSessionToken,
+        currentPassword: payload.currentPassword,
+        newPassword: payload.newPassword
+      });
+      if (result.code === "wrong_password") loginGuard.failure(key); else if (result.ok) loginGuard.success(key);
+      return result;
+    }));
+    socket.on("auth:emailChange", (payload = {}, ack) => run(ack, async () => {
+      const missing = needAccount();
+      if (missing) return missing;
+      const key = `user:${socket.data.accountUserId}`;
+      if (loginGuard.blockedFor(key)) return { ok:false, code:"too_many_attempts", error:"Trop d’essais. Réessaie plus tard." };
+      const result = await emailFlows.requestEmailChange({ userId: socket.data.accountUserId, password: payload.password, newEmail: payload.newEmail });
+      if (result.code === "wrong_password") loginGuard.failure(key);
+      return result;
+    }));
+    socket.on("auth:emailChangeConfirm", (payload = {}, ack) => run(ack, () => emailFlows.confirmEmailChange({ token: payload.token })));
+
+    // --- Lot D : appareils et données ------------------------------------------
+    socket.on("auth:devices", (_payload, ack) => run(ack, async () =>
+      needSession() || accountData.listDevices({ userId: socket.data.accountUserId, sessionToken: socket.data.accountSessionToken })));
+    socket.on("auth:revokeSession", (payload = {}, ack) => run(ack, async () =>
+      needSession() || accountData.revokeSession({ userId: socket.data.accountUserId, sessionId: payload.sessionId, sessionToken: socket.data.accountSessionToken })));
+    socket.on("auth:revokeOtherSessions", (_payload, ack) => run(ack, async () =>
+      needSession() || accountData.revokeOtherSessions({ userId: socket.data.accountUserId, sessionToken: socket.data.accountSessionToken })));
+    socket.on("auth:exportData", (_payload, ack) => run(ack, async () =>
+      needSession() || accountData.exportData({ userId: socket.data.accountUserId })));
+    socket.on("auth:deleteRequest", (payload = {}, ack) => run(ack, async () => {
+      const missing = needSession();
+      if (missing) return missing;
+      const key = `user:${socket.data.accountUserId}`;
+      if (loginGuard.blockedFor(key)) return { ok:false, code:"too_many_attempts", error:"Trop d’essais. Réessaie plus tard." };
+      if (payload.confirm !== true) return { ok:false, code:"confirmation_required", error:"Confirme la suppression." };
+      const result = await accountData.requestDeletion({
+        userId: socket.data.accountUserId,
+        sessionToken: socket.data.accountSessionToken,
+        password: payload.password,
+        kind: socket.data.sessionKind
+      });
+      if (result.code === "wrong_password") loginGuard.failure(key);
+      return result;
+    }));
+    socket.on("auth:deleteCancel", (_payload, ack) => run(ack, async () =>
+      needSession() || accountData.cancelDeletion({ userId: socket.data.accountUserId })));
+
+    // Fonctions de compte disponibles sur ce serveur (le client n'affiche que celles-ci).
+    socket.on("auth:features", (_payload, ack) => {
+      const mail = (() => { try { return require("./identity/mailer.js").mailerStatus(options.env || process.env); } catch { return { enabled:false }; } })();
+      reply(ack, { ok:true, merge: mergeEnabled(options.env || process.env), email: !!mail.enabled });
+    });
+
+    // Fusion invité → compte existant, étape 1 : les deux profils s'authentifient.
+    socket.on("auth:mergePreview", (payload = {}, ack) => {
+      run(ack, async () => {
+        if (!mergeEnabled(options.env || process.env)) {
+          return { ok:false, code:"merge_disabled", error:"La fusion de profils n’est pas encore disponible." };
+        }
+        if (socket.data.sessionKind !== "guest" || !socket.data.accountUserId) {
+          return { ok:false, code:"session_required", error:"Reconnecte-toi à ton profil invité." };
+        }
+        const email = normalizeEmail(payload.email);
+        const blocked = loginGuard.blockedFor(email);
+        if (blocked) return { ok:false, code:"too_many_attempts", error:"Trop d’essais. Réessaie plus tard." };
+        const target = await service.verifyCredentials({ email, password: payload.password });
+        if (!target.ok) {
+          if (!target.code) loginGuard.failure(email);
+          return target;
+        }
+        loginGuard.success(email);
+        const preview = await profileMerge.preview({ sourceUserId: socket.data.accountUserId, targetUserId: target.userId });
+        if (!preview.ok) return preview;
+        if (preview.source.kind !== "guest" || preview.target.kind !== "account" || preview.source.merged) {
+          return { ok:false, code:"not_mergeable", error:"Ces profils ne peuvent pas être réunis." };
+        }
+        pruneTickets();
+        const ticket = crypto.randomBytes(24).toString("hex");
+        mergeTickets.set(ticket, {
+          socketId: socket.id,
+          sourceUserId: socket.data.accountUserId,
+          targetUserId: target.userId,
+          expiresAt: Date.now() + MERGE_TICKET_MS
+        });
+        return { ok:true, ticket, source: preview.source, target: preview.target, result: preview.result };
+      });
+    });
+
+    // Étape 2 : confirmation explicite du joueur, ticket à usage unique.
+    socket.on("auth:mergeConfirm", (payload = {}, ack) => {
+      run(ack, async () => {
+        const ticketId = String(payload.ticket || "");
+        const ticket = mergeTickets.get(ticketId);
+        if (payload.confirm !== true || !ticket || ticket.socketId !== socket.id || ticket.expiresAt <= Date.now()
+          || ticket.sourceUserId !== socket.data.accountUserId || socket.data.sessionKind !== "guest") {
+          return { ok:false, code:"confirmation_required", error:"Confirme à nouveau la fusion." };
+        }
+        mergeTickets.delete(ticketId); // double clic : le second appel n'a plus de ticket
+        const presence = io.__ptitBacPresence;
+        if (presence?.inGame?.(socket.data.accountWalletToken)) {
+          return { ok:false, code:"game_active", error:"Termine ta partie en cours avant de réunir tes profils." };
+        }
+        const merged = await profileMerge.merge({ sourceUserId: ticket.sourceUserId, targetUserId: ticket.targetUserId });
+        if (!merged.ok) return merged;
+        const session = await service.openSessionForUser(ticket.targetUserId, { deviceLabel: deviceLabel(), reason: "login_after_merge" });
+        if (session?.ok && session.account) await bindAccountToSocket(socket, session.account);
+        return { ...session, merged: merged.summary };
       });
     });
 
@@ -147,6 +302,7 @@ function installAccountAuth(io, options = {}) {
         const result = await service.register({ ...payload, deviceLabel: deviceLabel() });
         if (result?.ok && result.account) {
           await bindAccountToSocket(socket, result.account);
+          sendWelcomeVerification(result.account.userId);
         }
         return result;
       });
@@ -283,6 +439,8 @@ function installAccountAuth(io, options = {}) {
 
   const installed = {
     service,
+    emailFlows,
+    accountData,
     connectionHandler
   };
   io.__ptitBacAccountAuthInstalled = installed;

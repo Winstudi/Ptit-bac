@@ -67,6 +67,7 @@ const BUNDLES = Object.freeze([
     output: "ptb-core.js",
     files: Object.freeze([
       "account-v1.js",
+      "account-settings-v1.js",
       "avatar-system-v1.js",
       "inventory-client.js",
       "progression-client.js",

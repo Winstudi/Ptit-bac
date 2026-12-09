@@ -77,6 +77,27 @@ async function runIdentityMigrations(pool) {
       created_at timestamptz NOT NULL DEFAULT now()
     )`);
   await pool.query(`CREATE INDEX IF NOT EXISTS ptitbac_security_events_user_idx ON public.ptitbac_security_events(user_id, created_at DESC)`);
+
+  // Lot C — jetons e-mail (vérification, mot de passe oublié, changement d'adresse).
+  // Seule l'empreinte SHA-256 du jeton est stockée.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS public.ptitbac_email_tokens (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id uuid NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+      purpose text NOT NULL CHECK (purpose IN ('verify', 'reset', 'email_change')),
+      token_hash text NOT NULL UNIQUE,
+      email text NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      expires_at timestamptz NOT NULL,
+      used_at timestamptz
+    )`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS ptitbac_email_tokens_user_idx ON public.ptitbac_email_tokens(user_id, purpose, created_at DESC)`);
+
+  // Lot D — suppression de compte avec délai de grâce, invités inactifs.
+  await pool.query(`ALTER TABLE public.users ADD COLUMN IF NOT EXISTS deletion_requested_at timestamptz`);
+  await pool.query(`ALTER TABLE public.users ADD COLUMN IF NOT EXISTS deletion_scheduled_for timestamptz`);
+  await pool.query(`ALTER TABLE public.users ADD COLUMN IF NOT EXISTS deleted_at timestamptz`);
+  await pool.query(`ALTER TABLE public.users ADD COLUMN IF NOT EXISTS inactive_marked_at timestamptz`);
 }
 
 async function rollbackIdentityMigrations(pool) {
@@ -95,6 +116,10 @@ async function rollbackIdentityMigrations(pool) {
     await client.query(`ALTER TABLE public.ptitbac_auth_sessions DROP COLUMN IF EXISTS kind`);
     await client.query(`ALTER TABLE public.ptitbac_auth_sessions DROP COLUMN IF EXISTS user_id`);
     await client.query(`ALTER TABLE public.ptitbac_auth_sessions ALTER COLUMN account_id SET NOT NULL`);
+    await client.query(`DROP TABLE IF EXISTS public.ptitbac_email_tokens`);
+    for (const column of ["deletion_requested_at", "deletion_scheduled_for", "deleted_at", "inactive_marked_at"]) {
+      await client.query(`ALTER TABLE public.users DROP COLUMN IF EXISTS ${column}`);
+    }
     await client.query(`ALTER TABLE public.ptitbac_accounts DROP COLUMN IF EXISTS email_verified_at`);
     await client.query(`ALTER TABLE public.users DROP COLUMN IF EXISTS merged_into`);
     await client.query(`ALTER TABLE public.users DROP COLUMN IF EXISTS last_active_at`);

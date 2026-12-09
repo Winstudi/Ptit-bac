@@ -45,7 +45,7 @@ function createSessionAccess({ getPool = () => require("./db.js").getPool(), now
     if (!db || !validSessionToken(raw)) return null;
     // Une session par appareil : invité (sans compte) ou compte.
     const result = await db.query(`
-      SELECT u.id AS user_id, u.wallet_token, u.admin_banned, u.merged_into, s.kind AS session_kind,
+      SELECT u.id AS user_id, u.wallet_token, u.admin_banned, u.merged_into, u.deleted_at, s.kind AS session_kind,
              EXISTS(SELECT 1 FROM public.ptitbac_admin_owner o
                     WHERE o.singleton=true AND o.wallet_token=u.wallet_token) AS is_admin
         FROM public.ptitbac_auth_sessions s
@@ -53,7 +53,7 @@ function createSessionAccess({ getPool = () => require("./db.js").getPool(), now
        WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now()
        LIMIT 1`, [hashSessionToken(raw)]);
     const row = result.rows[0];
-    return row && !row.admin_banned && !row.merged_into ? row : null;
+    return row && !row.admin_banned && !row.merged_into && !row.deleted_at ? row : null;
   }
 
   function bind(socket, row, raw) {

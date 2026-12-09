@@ -381,3 +381,105 @@
   .ptb-profile-setup-avatars > div { gap:5px; }
   .ptb-profile-setup-avatar { border-radius:12px; }
 }
+
+/* Réglages du compte (lots C et D) : e-mail, appareils, données. */
+.ptb-account-link {
+  justify-self: center;
+  margin: 10px auto 0;
+  display: block;
+  padding: 6px 8px;
+  border: 0;
+  background: none;
+  color: #c9b8ff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ptb-account-link.is-danger,
+.ptb-settings-item.is-danger { color: #ff9eb8; }
+.ptb-settings-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.ptb-settings-head h2 { margin: 0; font-size: 18px; font-weight: 900; }
+.ptb-settings-back {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 12px;
+  color: #fff;
+  background: rgba(255,255,255,.08);
+  font: inherit;
+  font-size: 18px;
+  font-weight: 900;
+}
+.ptb-settings-list { display: grid; gap: 8px; margin: 10px 0 14px; }
+.ptb-settings-item {
+  min-height: 46px;
+  padding: 0 14px;
+  border: 1px solid rgba(186, 190, 255, .16);
+  border-radius: 14px;
+  color: #eef0ff;
+  background: rgba(255,255,255,.06);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  text-align: left;
+}
+.ptb-settings-email {
+  display: grid;
+  gap: 2px;
+  margin-top: 6px;
+  color: #ffd38a;
+  font-size: 12px;
+  font-weight: 800;
+}
+.ptb-settings-email.is-ok { color: #8ef0c2; }
+.ptb-settings-email .ptb-account-link { margin: 0; justify-self: start; padding: 4px 0; }
+.ptb-settings-alert {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid rgba(255, 119, 156, .35);
+  border-radius: 16px;
+  background: rgba(255, 91, 135, .12);
+  color: #ffe8ef;
+  font-size: 13px;
+}
+.ptb-settings-alert p { margin: 0 0 8px; }
+.ptb-settings-hint,
+.ptb-settings-text {
+  margin: 10px 0;
+  color: #cbd3fa;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.ptb-settings-text { font-size: 13px; }
+.ptb-settings-text p { margin: 0 0 8px; }
+.ptb-settings-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 12px; }
+.ptb-settings-links .ptb-account-link { margin: 4px 0 0; }
+.ptb-device {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid rgba(186, 190, 255, .16);
+  border-radius: 14px;
+  background: rgba(255,255,255,.05);
+}
+.ptb-device.is-current { border-color: rgba(142, 240, 194, .45); }
+.ptb-device strong { display: block; font-size: 14px; }
+.ptb-device small { display: block; margin-top: 2px; color: #bfcaf4; font-size: 11px; }
+.ptb-device .ptb-account-link { margin: 0; flex: none; }
+.ptb-settings-check {
+  display: flex !important;
+  align-items: flex-start;
+  gap: 8px !important;
+  font-size: 12px !important;
+}
+.ptb-settings-check input { width: 18px; min-height: 18px; height: 18px; margin-top: 1px; flex: none; }
+.ptb-account-secondary.is-danger { color: #fff; background: rgba(255, 91, 135, .38); }

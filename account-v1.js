@@ -198,6 +198,7 @@
         </label>
         <button class="ptb-account-primary" type="submit">Se connecter</button>
       </form>
+      <div id="ptbAccountExtras" data-view="login"></div>
       ${isGuestPlayer()
         ? '<small class="ptb-account-note">Tu joues en invité. Pour garder ta progression, crée plutôt un compte avec ce profil.</small>'
         : `<button class="ptb-account-guest" id="ptbContinueGuest" type="button">Continuer en invité</button>
@@ -226,7 +227,7 @@
         <button class="ptb-account-primary" type="submit">Créer mon compte</button>
       </form>
       ${isGuestPlayer()
-        ? '<small class="ptb-account-note">Ton profil invité devient ton compte : pseudo, niveau, pièces, gemmes, objets et amis sont conservés.</small>'
+        ? '<small class="ptb-account-note">Ton profil invité devient ton compte : pseudo, niveau, pièces, gemmes, objets et amis sont conservés.</small><div id="ptbAccountExtras" data-view="guest"></div>'
         : `<button class="ptb-account-guest" id="ptbContinueGuest" type="button">Continuer en invité</button>
       <small class="ptb-account-note">Ton pseudo et ton avatar seront choisis juste après.</small>`}`;
   }
@@ -314,6 +315,7 @@
         <span>✓ Portefeuille lié au compte</span>
         <span>✓ Session restaurable</span>
       </div>
+      <div id="ptbAccountExtras" data-view="account"></div>
       ${savedGuestProfile() ? '<button class="ptb-account-secondary" id="ptbBackToGuest" type="button">Revenir à mon profil invité</button>' : ""}
       <button class="ptb-account-secondary" id="ptbAccountLogout" type="button">Se déconnecter</button>`;
   }
@@ -336,6 +338,7 @@
       { closable: !gateRequired && mode !== "profileSetup" }
     );
     document.body.appendChild(layer);
+    document.dispatchEvent(new CustomEvent("ptitbac:account-gate", { detail:{ mode } }));
 
     document.getElementById("ptbAccountClose")?.addEventListener("click", closeGate);
     document.getElementById("ptbShowLogin")?.addEventListener("click", () => renderGate("login", { required:gateRequired }));
@@ -464,6 +467,60 @@
   }
 
   let guestLoginConfirmed = false;
+  let accountFeatures = { merge:false, email:false };
+  let mergeBusy = false;
+
+  // Fusion invité → compte existant : aperçu après authentification des deux
+  // profils, puis confirmation explicite. Proposée seulement si le serveur l'active.
+  async function startMerge() {
+    if (mergeBusy) return;
+    mergeBusy = true;
+    setMessage("Vérification du compte…");
+    const preview = await emitAck("auth:mergePreview", {
+      email: document.getElementById("ptbLoginEmail")?.value || "",
+      password: document.getElementById("ptbLoginPassword")?.value || ""
+    }, 15000);
+    mergeBusy = false;
+    if (!preview?.ok) { setMessage(preview?.error || "Fusion impossible.", "error"); return; }
+    setMessage("");
+    const row = (label, guest, account, after) => `<tr><th scope="row">${esc(label)}</th><td>${esc(guest)}</td><td>${esc(account)}</td><td><strong>${esc(after)}</strong></td></tr>`;
+    const box = document.getElementById("ptbGuestLoginWarning");
+    if (!box) return;
+    box.innerHTML = `
+      <p><strong>Réunir tes deux profils ?</strong></p>
+      <table class="ptb-merge-table" style="width:100%;border-collapse:collapse;text-align:center;font-size:13px">
+        <thead><tr><th></th><th>Invité</th><th>Compte</th><th>Après</th></tr></thead>
+        <tbody>
+          ${row("Pièces", preview.source.coins, preview.target.coins, preview.result.coins)}
+          ${row("Gemmes", preview.source.gems, preview.target.gems, preview.result.gems)}
+          ${row("Niveau", preview.source.level, preview.target.level, preview.result.level)}
+          ${row("Vies", preview.source.lives, preview.target.lives, preview.result.lives)}
+        </tbody>
+      </table>
+      <p>Objets, achats, amis, quêtes et récompenses sont réunis sans doublon. Le compte garde son pseudo « ${esc(preview.target.username || "")} ». C’est définitif.</p>
+      <button class="ptb-account-primary" id="ptbMergeConfirm" type="button">Confirmer la fusion</button>
+      <button class="ptb-account-secondary" id="ptbMergeCancel" type="button">Annuler</button>`;
+    document.getElementById("ptbMergeCancel")?.addEventListener("click", () => renderGate("login", { required:gateRequired }));
+    document.getElementById("ptbMergeConfirm")?.addEventListener("click", async event => {
+      if (mergeBusy) return;
+      mergeBusy = true;
+      event.currentTarget.disabled = true;
+      setMessage("Fusion en cours…");
+      const result = await emitAck("auth:mergeConfirm", { ticket: preview.ticket, confirm: true }, 20000);
+      mergeBusy = false;
+      if (!result?.ok || !result.account?.sessionToken) {
+        event.currentTarget.disabled = false;
+        setMessage(result?.error || "La fusion n’a pas pu se faire. Rien n’a été modifié.", "error");
+        return;
+      }
+      localStorage.removeItem(SAVED_GUEST_KEY);
+      saveAccount(result);
+      setMessage("Profils réunis.", "success");
+      switchToAccountWallet(result.account);
+      closeGate();
+      try { toast("Tes profils sont réunis."); } catch {}
+    });
+  }
 
   async function handleLogin(event) {
     event.preventDefault();
@@ -479,8 +536,10 @@
           <div class="ptb-account-note" id="ptbGuestLoginWarning" role="alert" style="display:grid;gap:8px">
             <p>Ta progression invité ne sera pas ajoutée à ce compte. Elle reste sur cet appareil : tu pourras y revenir depuis « Mon compte ».</p>
             <button class="ptb-account-primary" id="ptbUpgradeInstead" type="button">Créer un compte avec ce profil</button>
+            ${accountFeatures.merge ? '<button class="ptb-account-secondary" id="ptbMergeStart" type="button">Réunir ma progression avec ce compte</button>' : ""}
             <button class="ptb-account-secondary" id="ptbConfirmLogin" type="button">Me connecter quand même</button>
           </div>`);
+        document.getElementById("ptbMergeStart")?.addEventListener("click", startMerge);
         document.getElementById("ptbConfirmLogin")?.addEventListener("click", () => { guestLoginConfirmed = true; document.getElementById("ptbLoginForm")?.requestSubmit(); });
         document.getElementById("ptbUpgradeInstead")?.addEventListener("click", () => renderGate("register", { required:gateRequired }));
       }
@@ -784,6 +843,14 @@
   }
 
   async function resumeAccount() {
+    try {
+      await resumeAccountOnce();
+    } finally {
+      document.dispatchEvent(new CustomEvent("ptitbac:account-resumed"));
+    }
+  }
+
+  async function resumeAccountOnce() {
     const token = accountSessionToken();
     if (!token) {
       if (!isGuestMode()) renderGate("login", { required:true });
@@ -828,7 +895,11 @@
       renderGate("profileSetup", { required:true });
       return;
     }
-    closeGate();
+    // Un écran de réglages ouvert par le joueur (lien reçu par e-mail…) reste affiché.
+    if (!overlay()?.dataset.custom) closeGate();
+    if (result.account.keptAfterInactivity) {
+      try { toast("Bon retour ! Ton profil invité inactif est conservé."); } catch {}
+    }
     announceIdentityChange("account-resume");
     enhanceHome();
   }
@@ -905,6 +976,12 @@
 
   socket.on("connect", () => {
     setTimeout(resumeAccount, 0);
+    emitAck("auth:features", {}, 8000).then(result => {
+      if (result?.ok) {
+        accountFeatures = { merge: result.merge === true, email: result.email === true };
+        document.dispatchEvent(new CustomEvent("ptitbac:account-features", { detail:{ ...accountFeatures } }));
+      }
+    });
   });
 
   document.addEventListener("ptitbac:wallet-ready", () => {
@@ -924,7 +1001,34 @@
   document.addEventListener("ptitbac:screen-rendered", enhanceHome);
   document.addEventListener("ptitbac:dom-updated", enhanceHome);
 
+  /** Écran libre dans la fenêtre du compte (réglages, e-mails, appareils…). */
+  function showCustom(html, { closable = true } = {}) {
+    overlay()?.remove();
+    const layer = document.createElement("div");
+    layer.id = "ptbAccountGate";
+    layer.className = "ptb-account-gate";
+    layer.dataset.custom = "1";
+    layer.innerHTML = baseShell(html, { closable });
+    document.body.appendChild(layer);
+    document.getElementById("ptbAccountClose")?.addEventListener("click", closeGate);
+    return layer;
+  }
+
   window.PtitBacAccount = {
+    ui: {
+      show: showCustom,
+      open: (mode, options) => renderGate(mode, options || { required:false }),
+      close: closeGate,
+      emitAck,
+      setMessage,
+      setBusy,
+      esc,
+      state: () => accountState ? { ...accountState } : null,
+      features: () => ({ ...accountFeatures }),
+      isGuest: isGuestPlayer,
+      expireSession: handleExpiredSession,
+      saveAccount
+    },
     open() {
       renderGate(accountState?.kind === "account" ? "account" : isGuestPlayer() ? "register" : "login", { required:false });
     },

@@ -9,19 +9,26 @@ const path = require("node:path");
 
 const read = name => fs.readFileSync(path.join(__dirname, name), "utf8");
 
-test("fusion : désactivée sans le drapeau, règles économiques exigées", async () => {
-  const { createProfileMerge, policyProblems, ECONOMIC_CATEGORIES, mergeEnabled } = require("./identity-merge.js");
+test("fusion : désactivée sans le drapeau, règles décidées enregistrées", async () => {
+  const { createProfileMerge, mergeEnabled, MERGE_POLICY } = require("./identity-merge.js");
   assert.equal(mergeEnabled({}), false);
   assert.equal(mergeEnabled({ PTITBAC_PROFILE_MERGE: "1" }), true);
-  assert.deepEqual(policyProblems({}).length, ECONOMIC_CATEGORIES.length);
+  assert.equal(MERGE_POLICY.coins, "max");
+  assert.equal(MERGE_POLICY.stats, "sum_distinct_games");
   const merge = createProfileMerge({ getPool: () => { throw new Error("pas de base"); }, env: {} });
-  assert.equal((await merge.merge({ sourceUserId: "a", targetUserId: "b", policy: {} })).code, "merge_disabled");
+  assert.equal((await merge.merge({ sourceUserId: "a", targetUserId: "b" })).code, "merge_disabled");
 });
 
-test("fusion : aucun événement socket exposé tant que les règles ne sont pas décidées", () => {
-  for (const file of ["server.js", "auth-hook.js"]) {
-    assert.doesNotMatch(read(file), /auth:merge|profile:merge/);
-  }
+test("fusion via socket refusée tant que le drapeau est absent", async () => {
+  const installAccountAuth = require("./auth-hook.js");
+  const io = { handlers: {}, on(e, h) { this.handlers[e] = h; } };
+  installAccountAuth(io, { service: {}, env: {} });
+  const socket = { id: "s", data: { sessionKind: "guest", accountUserId: "u" }, handshake: { headers: {} }, handlers: {}, on(e, h) { this.handlers[e] = h; } };
+  io.handlers.connection(socket);
+  const call = (e, p) => new Promise(res => socket.handlers[e](p, res));
+  assert.equal((await call("auth:mergePreview", { email: "a@b.fr", password: "x" })).code, "merge_disabled");
+  assert.equal((await call("auth:mergeConfirm", { ticket: "t", confirm: true })).code, "confirmation_required");
+  assert.equal((await call("auth:features", {})).merge, false);
 });
 
 test("événements invité limités en débit", () => {

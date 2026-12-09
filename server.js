@@ -188,6 +188,32 @@ async function checkDatabaseHealth(timeoutMs = 1500) {
   }
 }
 
+// Boîte d'envoi locale (lot C) : liens de test sans vrai e-mail. N'existe
+// qu'en développement avec PTITBAC_MAIL_MODE=dev-outbox ; refusée en production.
+{
+  const mailer = require("./identity/mailer.js");
+  if (mailer.mailerStatus().mode === "dev-outbox") {
+    app.get("/dev/mail-outbox", (req, res) => {
+      res.set("Cache-Control", "no-store");
+      res.json(mailer.devOutbox().map(({ to, subject, template, link, at }) => ({ to, subject, template, link, at })));
+    });
+  }
+}
+
+// Maintenance des comptes (lot D) : suppressions échues, invités inactifs,
+// conservation. Désactivée sauf PTITBAC_ACCOUNT_PURGE=1.
+{
+  const { purgeEnabled, createAccountData } = require("./identity/account-data.js");
+  if (purgeEnabled()) {
+    const maintenance = createAccountData({ getPool: () => require("./db.js").getPool(), invalidateWallet: require("./session-access.js").invalidateWallet });
+    const runMaintenance = () => maintenance.runMaintenance()
+      .then(result => console.log("Maintenance des comptes :", JSON.stringify(result)))
+      .catch(error => console.error("Maintenance des comptes :", error?.message || error));
+    setTimeout(runMaintenance, 10 * 60_000).unref?.();
+    setInterval(runMaintenance, 24 * 60 * 60_000).unref?.();
+  }
+}
+
 app.get("/health", async (req, res) => {
   const database = await checkDatabaseHealth();
   const databaseRequired = IS_RENDER;
@@ -3994,6 +4020,9 @@ function hasActiveRoom(token) {
 }
 
 /** Partie Classique active d'un portefeuille (pour la reprise sur un autre appareil). */
+// Présence en partie, lue par le module de compte (fusion refusée pendant une partie).
+io.__ptitBacPresence = { inGame: token => !!(activeClassicFor(token) || bombMode.activeFor(token)) };
+
 function activeClassicFor(token) {
   if (!token) return null;
   for (const room of rooms.values()) {

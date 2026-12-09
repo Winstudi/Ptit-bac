@@ -7,6 +7,7 @@
   "/app.js",
   "/account-v1.css",
   "/account-v1.js",
+  "/account-settings-v1.js",
   "/mobile-runtime.js",
   "/inventory-client.js",
   "/progression-client.js",
