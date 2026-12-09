@@ -134,6 +134,10 @@ test("source d'adresse IP configurable, faux en-tête impossible à imposer en m
   assert.equal(clientIp(req, { PTITBAC_CLIENT_IP_SOURCE: "cf-connecting-ip" }), "82.64.1.10");
   assert.equal(clientIp({ address: "10.0.0.9", headers: {} }, { PTITBAC_CLIENT_IP_SOURCE: "cf-connecting-ip" }), "10.0.0.9", "en-tête absent : repli");
   assert.equal(truncateIp("82.64.1.10"), "82.64.1.x");
+  // Sur Render (variable RENDER), CF-Connecting-IP est la source par défaut :
+  // un faux X-Forwarded-For envoyé par le client ne change rien.
+  assert.equal(clientIp(req, { RENDER: "true" }), "82.64.1.10");
+  assert.equal(clientIp({ address: "10.0.0.9", headers: { "x-forwarded-for": "6.6.6.6, 82.64.1.10" } }, { RENDER: "true" }), "10.0.0.9");
   const security = read("socket-security.js");
   assert.match(security, /function clientNetworkKey\(socket\) \{\s*const ip = clientIp\(/);
 });

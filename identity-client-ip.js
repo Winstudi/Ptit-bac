@@ -16,9 +16,12 @@
  */
 
 const SOURCES = new Set(["socket", "xff-first", "xff-last", "cf-connecting-ip", "true-client-ip"]);
-// Mesuré sur le service Render (voir identity-client-ip.test.cjs) : "" tant que
-// la mesure n'est pas faite, ce qui garde le comportement historique.
-const DEFAULT_RENDER_SOURCE = "";
+// Mesuré sur le service Render le 9 déc. 2026 (/api/ip-check) : la connexion
+// vient d'un proxy interne (10.x, identique pour tous les joueurs) ; Render est
+// derrière Cloudflare, qui écrit lui-même CF-Connecting-IP (adresse du visiteur)
+// et AJOUTE à X-Forwarded-For (dont la première valeur peut donc être inventée
+// par le client). Cloudflare recommande CF-Connecting-IP.
+const DEFAULT_RENDER_SOURCE = "cf-connecting-ip";
 
 function safe(value, max = 80) {
   return String(value || "").trim().slice(0, max);
