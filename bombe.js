@@ -805,8 +805,24 @@
 
     root.querySelector("#pbbBack").onclick = leave;
     root.querySelector("#pbbQuit").onclick = leave;
-    root.querySelector("#pbbRestart")?.addEventListener("click", () => emit("bomb:restart"));
-    root.querySelector("#pbbAgain")?.addEventListener("click", quick);
+    // Un seul envoi par appui : le bouton reste désactivé jusqu'à la réponse
+    // (un 2e appui recevait « Action impossible. » alors que la revanche avait réussi).
+    root.querySelector("#pbbRestart")?.addEventListener("click", event => {
+      const button = event.currentTarget;
+      if (button.disabled) return;
+      button.disabled = true;
+      emit("bomb:restart", {}, res => {
+        if (res?.ok) return;
+        button.disabled = false;
+        say(res?.error || "Action impossible.");
+      });
+    });
+    root.querySelector("#pbbAgain")?.addEventListener("click", event => {
+      const button = event.currentTarget;
+      if (button.disabled) return;
+      button.disabled = true;
+      quick(() => { if (button.isConnected) button.disabled = false; });
+    });
   }
 
   function render() {
@@ -849,11 +865,15 @@
     socket.emit("bomb:create", { name: p.name, avatar: p.avatar, walletToken: walletToken() }, enter);
   }
 
-  function quick() {
+  function quick(onDone) {
+    if (typeof onDone !== "function") onDone = () => {};
     const p = requireProfile();
-    if (!p) return;
+    if (!p) return onDone();
     clearSession();
-    socket.emit("bomb:quick", { name: p.name, avatar: p.avatar, walletToken: walletToken() }, enter);
+    socket.emit("bomb:quick", { name: p.name, avatar: p.avatar, walletToken: walletToken() }, res => {
+      onDone();
+      enter(res);
+    });
   }
 
   /**

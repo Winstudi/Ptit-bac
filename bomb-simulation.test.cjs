@@ -49,7 +49,8 @@ function harness(validateDelay) {
 }
 
 async function game(opts) {
-  const { humans, bots, mode, lives, fuse, validateMax, chaos } = opts;
+  const { humans, bots, mode, lives, fuse, validateMax, chaos, games = 1, clicks = false } = opts;
+  let played = 1; let stoppedInLobby = false;
   const h = harness(() => ri(validateMax + 1));
   const issues = [];
   const people = [];
@@ -63,6 +64,8 @@ async function game(opts) {
     await host.call("bomb:updateSettings", { code, playerId: c.playerId, lives, fuseSeconds: fuse });
     for (const p of people) await p.s.call("bomb:setReady", { code, playerId: p.id, ready: true });
     const st = await host.call("bomb:start", { code, playerId: c.playerId });
+    // Double appui sur « Lancer » : refusé proprement, une seule partie.
+    if (clicks) { const again = await host.call("bomb:start", { code, playerId: c.playerId }); if (again?.ok) issues.push("double lancement accepté"); }
     if (!st.ok) return [`start refusé: ${st.error}`];
   } else {
     for (let i = 0; i < humans; i++) { const s = h.connect(); const j = await s.call("bomb:quick", { name: "Q" + i }); code = j.code; people.push({ s, id: j.playerId }); }
@@ -71,9 +74,31 @@ async function game(opts) {
   const byId = new Map(people.map(p => [p.id, p]));
   const left = new Set(); const leftAt = {}; const awayAt = {};
   const answered = []; // {id, at, bombId, accepted}
-  for (let step = 0; step < 20000; step++) {
+  const dupAccepted = []; const intruderAccepted = [];
+  for (let step = 0; step < 20000 * games; step++) {
     const last = [...h.broadcasts].reverse().find(b => b.event === "bomb:state")?.data;
-    if (last?.phase === "finished" || !h.mode.rooms.has(code)) break;
+    if (!h.mode.rooms.has(code)) break;
+    if (last?.phase === "finished") {
+      // Parties successives (salon privé) : l'hôte relance, tout le monde se remet prêt.
+      const hostP = people.find(p => p.id === last.hostId && !left.has(p.id) && !p.away);
+      if (mode !== "private" || played >= games || !hostP) break;
+      const r = await hostP.s.call("bomb:restart", { code, playerId: hostP.id });
+      if (!r?.ok) { issues.push(`revanche refusée: ${r?.error}`); break; }
+      const reset = [...h.broadcasts].reverse().find(b => b.event === "bomb:state")?.data;
+      if (reset.phase !== "lobby" || reset.winnerId || reset.holderId) issues.push("revanche : salon mal réinitialisé");
+      if (reset.players.some(p => p.eliminated || p.lives !== reset.settings.lives)) issues.push("revanche : vies/éliminations non réinitialisées");
+      for (const p of people.filter(x => !left.has(x.id) && !x.away && reset.players.some(rp => rp.id === x.id))) {
+        await p.s.call("bomb:setReady", { code, playerId: p.id, ready: true });
+      }
+      const go = await hostP.s.call("bomb:start", { code, playerId: hostP.id });
+      if (clicks) { const again = await hostP.s.call("bomb:start", { code, playerId: hostP.id }); if (again?.ok) issues.push("double lancement accepté"); }
+      // « Il faut au moins 2 joueurs » après des départs : arrêt normal au salon.
+      if (!go?.ok) { if (!/au moins/.test(go?.error || "")) issues.push(`relance refusée: ${go?.error}`); stoppedInLobby = true; break; }
+      played += 1;
+      for (const p of people) p.plan = null;
+      await h.advance(100);
+      continue;
+    }
     if (last?.phase === "playing" && last.holderId && byId.has(last.holderId) && !left.has(last.holderId)) {
       const p = byId.get(last.holderId);
       const r = rnd();
@@ -90,6 +115,11 @@ async function game(opts) {
         const answer = rnd() < .85 && words.length ? words[ri(words.length)] : last.letter + "zzq";
         const sentAt = h.now();
         p.s.call("bomb:answer", { code, playerId: p.id, answer }).then(res => answered.push({ id: p.id, sentAt, fuseEndsAt: last.fuseEndsAt, bombId: last.bombId, res }));
+        // Double appui / envoi simultané de la même réponse : une seule passe.
+        if (clicks && rnd() < 0.5) p.s.call("bomb:answer", { code, playerId: p.id, answer }).then(res => { if (res?.accepted) dupAccepted.push(answer); });
+        // Un autre joueur tente de répondre au même moment : toujours refusé.
+        const intruder = people.find(x => x.id !== p.id && !left.has(x.id) && !x.away);
+        if (clicks && intruder && rnd() < 0.5) intruder.s.call("bomb:answer", { code, playerId: intruder.id, answer }).then(res => { if (res?.accepted) intruderAccepted.push(intruder.id); });
       }
     }
     if (chaos && rnd() < 0.01) {
@@ -160,13 +190,16 @@ async function game(opts) {
     }
     prev = s;
   }
+  if (dupAccepted.length) issues.push("même réponse acceptée deux fois (double appui)");
+  if (intruderAccepted.length) issues.push("réponse acceptée d'un joueur qui n'a pas la bombe");
+  if (mode === "private" && games > 1 && played < 2 && !left.size && !Object.keys(awayAt).length) issues.push("parties successives non jouées");
   // Réponse envoyée avant la fin de la mèche mais perdue parce que la vérification a duré.
   for (const a of answered) {
     if (a.res?.late && a.fuseEndsAt && a.sentAt < a.fuseEndsAt && !left.has(a.id) && !awayAt[a.id]) issues.push(`réponse envoyée ${a.fuseEndsAt - a.sentAt} ms avant la fin, ignorée (vérification trop longue)`);
   }
   const last = states.at(-1);
   if (!h.mode.rooms.has(code)) return issues; // plus aucun humain : salon fermé (normal)
-  if (last?.phase !== "finished") issues.push(`partie bloquée (phase ${last?.phase}, porteur ${last?.holderId})`);
+  if (last?.phase !== "finished" && !stoppedInLobby) issues.push(`partie bloquée (phase ${last?.phase}, porteur ${last?.holderId})`);
   return issues;
 }
 
@@ -181,7 +214,7 @@ async function campaign(startSeed, runs) {
   const found = [];
   let games = 0;
   for (const c of configs) for (const chaos of [false, true]) for (let r = 0; r < runs; r++) {
-    const opts = { ...c, lives: 1 + ri(3), fuse: [15, 20, 25, 30][ri(4)], validateMax: [0, 400, 2500][ri(3)], chaos };
+    const opts = { ...c, lives: 1 + ri(3), fuse: [15, 20, 25, 30][ri(4)], validateMax: [0, 400, 2500][ri(3)], chaos, games: 1 + ri(3), clicks: rnd() < 0.5 };
     games += 1;
     const issues = await game(opts);
     for (const issue of issues) found.push(`${c.label}${chaos ? " + déconnexions" : ""} : ${issue}`);

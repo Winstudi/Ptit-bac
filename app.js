@@ -1,3 +1,18 @@
+/*
+ * iPhone / iPad : Safari zoome sur un champ de saisie dont le texte fait moins
+ * de 16 px (code de salon, chat, connexion), ce qui décale l'écran en pleine
+ * partie. maximum-scale=1 supprime ce zoom automatique sans toucher au
+ * design ; iOS garde le zoom manuel (pincement). Android n'est pas concerné.
+ */
+(() => {
+  try {
+    const ua = navigator.userAgent || "";
+    const iOS = /iP(hone|ad|od)/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    const meta = document.querySelector('meta[name="viewport"]');
+    if (iOS && meta && !/maximum-scale/.test(meta.content)) meta.content += ", maximum-scale=1";
+  } catch {}
+})();
+
 const CLIENT_BUILD = "1.61.0";
 const socket = io({ auth: callback => callback({ sessionToken:localStorage.getItem("ptitbac_account_session") || "" }) });
 const app = document.getElementById("app");

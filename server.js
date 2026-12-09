@@ -796,7 +796,7 @@ async function ensureEconomyUser(walletToken, name = "Joueur", avatar = "🐼") 
       if (found.rowCount) return found.rows[0];
     }
   }
-  throw new Error("Impossible de creer le profil economie.");
+  throw new Error("Impossible de créer ton profil pour le moment. Réessaie dans un instant.");
 }
 
 function computedLives(row, nowMs = Date.now()) {
@@ -854,7 +854,7 @@ async function economyState(walletToken) {
 }
 
 async function consumeLivesForRoom(players, roomCode, sessionId) {
-  if (!pgPool) return {ok:false,error:"Base de donnees indisponible."};
+  if (!pgPool) return {ok:false,error:"Service momentanément indisponible. Réessaie dans un instant."};
 
   const humans = players.filter(p => !p.isBot && p.walletToken).sort((a,b) => a.walletToken.localeCompare(b.walletToken));
   for (const p of humans) await ensureEconomyUser(p.walletToken, p.name, p.avatar || "🐼");
@@ -4132,19 +4132,29 @@ function joinGameRoom(socket, { code, name, avatar, frameId, friendCode, walletT
     emitRoom(room);
   }
 
+/*
+ * Refus de lancement : message au joueur et résultat explicitement faux.
+ * (socket.emit renvoie true : « return socket.emit(...) » faisait croire à la
+ * recherche publique que la partie avait démarré, salon bloqué au lobby.)
+ */
+function refuseStart(socket, message) {
+  socket?.emit?.("toast", message);
+  return false;
+}
+
 async function startGame(socket, payload, automatic = false) {
     const { room, player } = requireMember(socket, payload);
     if (!room || !player?.isHost || room.phase !== "lobby" || room.economyStartPending) return;
     if (room.mode === "quick" && !automatic) return false;
-    if (room.mode !== "quick" && !privateLobbyReady(room)) return socket.emit("toast", "Tous les joueurs doivent être prêts.");
+    if (room.mode !== "quick" && !privateLobbyReady(room)) return refuseStart(socket, "Tous les joueurs doivent être prêts.");
     if (room.players.length < 2) {
-      return socket.emit("toast", "Il faut au moins 2 joueurs.");
+      return refuseStart(socket, "Il faut au moins 2 joueurs.");
     }
     cancelMatchmakingBotFill(room.code);
 
     if (isEconomyMode(room.mode) && !room.entryDebited) {
       if (room.economyStartPending) {
-        return socket.emit("toast", "Lancement deja en cours...");
+        return refuseStart(socket, "Lancement déjà en cours…");
       }
 
       room.economyStartPending = true;
@@ -4152,7 +4162,7 @@ async function startGame(socket, payload, automatic = false) {
 
       try {
         if (humans.some(p => !p.walletToken)) {
-          return socket.emit("toast", "Un joueur n'a pas encore de profil valide.");
+          return refuseStart(socket, "Un joueur n'a pas encore de profil valide.");
         }
 
         const gameSessionId = room.gameSessionId || id();
@@ -4174,9 +4184,7 @@ async function startGame(socket, payload, automatic = false) {
             );
           }
 
-          return socket.emit(
-            "toast",
-            lifeResult?.error || "Un joueur n'a plus de vie."
+          return refuseStart(socket, lifeResult?.error || "Un joueur n'a plus de vie."
           );
         }
 
@@ -4195,7 +4203,7 @@ async function startGame(socket, payload, automatic = false) {
       } catch (err) {
         console.error("Prelevement des vies:", err.message);
         room.gameSessionId = null;
-        return socket.emit("toast", "Impossible de verifier les vies pour le moment.");
+        return refuseStart(socket, "Impossible de vérifier les vies pour le moment. Réessaie dans un instant.");
       } finally {
         room.economyStartPending = false;
       }
@@ -4593,6 +4601,13 @@ io.on("connection", socket => {
       startGame(socket, {
         code: countdownRoomCode,
         playerId: countdownPlayerId
+      }).then(started => {
+        // Lancement refusé à la fin du 3-2-1 (un joueur n'est plus prêt ou est
+        // parti) : l'hôte a déjà le motif, les autres sont prévenus aussi au
+        // lieu de voir le décompte s'arrêter sans explication.
+        if (started !== false) return;
+        const others = typeof socket.to === "function" ? socket.to(countdownRoomCode) : io.to(countdownRoomCode);
+        others.emit("toast", "Lancement annulé : tous les joueurs doivent être prêts.");
       }).catch(err => {
         console.error("Lancement après compte à rebours:", err.message);
         socket.emit("toast", "Le lancement a échoué. Réessaie.");
