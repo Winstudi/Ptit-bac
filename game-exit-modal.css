@@ -79,7 +79,8 @@
 }
 
 /* Rester : bouton principal */
-.ptb-exit-modal .ptb-exit-actions [data-action="cancel"] {
+.ptb-exit-modal .ptb-exit-actions [data-action="cancel"],
+.ptb-exit-modal .ptb-exit-actions [data-action="resume"] {
   order: 1;
   background:
     linear-gradient(180deg, #c06bff 0%, #9238f0 50%, #6a1fc8 100%) padding-box,
@@ -97,7 +98,8 @@
 }
 
 /* Hôte, quand l'écran le propose : retour au salon, en lien discret */
-.ptb-exit-modal .ptb-exit-actions [data-action="lobby"] {
+.ptb-exit-modal .ptb-exit-actions [data-action="lobby"],
+.ptb-exit-modal .ptb-exit-actions [data-action="later"] {
   order: 3;
   min-height: 40px;
   border: 0;

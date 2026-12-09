@@ -1,4 +1,5 @@
 "use strict";
+const { validWalletToken: walletToken, profileNameProblem } = require("./identity-validators.js");
 
 const crypto = require("crypto");
 const { getPool, ensureDatabaseSchema } = require("./db.js");
@@ -160,10 +161,6 @@ const walletAtomicService = createWalletAtomicService({
   ensureSchema: ensureDatabaseSchema
 });
 
-function walletToken(value) {
-  value = String(value || "").trim();
-  return /^[a-f0-9]{48}$/i.test(value) ? value : "";
-}
 
 function friendCode(value) {
   value = String(value || "").replace(/^#/,"").trim();
@@ -724,10 +721,11 @@ function installAdmin(io) {
           });
         }
 
-        if (!name) {
+        const nameProblem = profileNameProblem(name);
+        if (nameProblem) {
           return cb({
             ok:false,
-            error:"Choisis un pseudo."
+            error:nameProblem
           });
         }
 
@@ -1516,6 +1514,8 @@ function installAdmin(io) {
              WHERE wallet_token=$1`,
             [user.wallet_token,reason]
           );
+
+          require("./session-access.js").invalidateWallet(user.wallet_token);
 
           const targets = emitWalletEvent(
             io,

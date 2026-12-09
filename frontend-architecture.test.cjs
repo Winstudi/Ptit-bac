@@ -732,5 +732,7 @@ test("nettoyage phase 1 : le code mort retiré ne revient pas, ses voisins reste
   const authHook = require("./auth-hook.js");
   assert.equal(typeof authHook, "function", "auth-hook.js doit toujours exporter son installateur");
   assert.equal(authHook.normalizeAccountEmail, undefined);
-  assert.equal(declares(source("auth-hook.js"), "normalizeAccountEmail"), true, "la fonction reste utilisée en interne");
+  // La normalisation des e-mails est désormais centralisée (identity-validators.js).
+  assert.equal(declares(source("auth-hook.js"), "normalizeAccountEmail"), false);
+  assert.match(source("auth-hook.js"), /normalizeEmail[^\n]*require\("\.\/identity-validators\.js"\)/);
 });

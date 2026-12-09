@@ -1,4 +1,5 @@
 "use strict";
+const { validWalletToken } = require("./identity-validators.js");
 
 /**
  * Mode Bombe — serveur.
@@ -172,6 +173,11 @@ function createBombMode(io, {
   difficultyConfig = null,
   // Niveau de progression du compte (affiché dans le salon).
   levelFor = null,
+  // Pseudo officiel du joueur (base de données), prioritaire sur celui envoyé
+  // par le client : async token => "Pseudo" | "".
+  officialName = null,
+  // Présence unique Classique/Bombe : async (socket, token) => { ok, error, code }.
+  enterGuard = null,
   quickSearchMs = QUICK_SEARCH_MIN_MS
 } = {}) {
   let tierOf = null;
@@ -796,7 +802,65 @@ function createBombMode(io, {
   function identity(payload) {
     const name = cleanName(payload?.name);
     if (!name) return { error: "Choisis d’abord un pseudo." };
-    return { name, avatar: cleanAvatar(payload?.avatar), walletToken: payload?.walletToken };
+    return { name, avatar: cleanAvatar(payload?.avatar), walletToken: validWalletToken(payload?.walletToken) };
+  }
+
+  /** Siège d'un portefeuille dans un salon Bombe (hors parties terminées). */
+  function seatOf(token) {
+    const wallet = String(token || "");
+    if (!wallet) return null;
+    for (const room of rooms.values()) {
+      if (room.phase === "finished") continue;
+      const player = room.players.find(item => !item.isBot && item.walletToken === wallet && !(room.phase !== "lobby" && item.eliminated && !item.connected));
+      if (player) return { room, player };
+    }
+    return null;
+  }
+
+  function socketLive(id) {
+    return !!id && !!io.sockets?.sockets?.get?.(id)?.connected;
+  }
+
+  /**
+   * Un joueur n'a qu'une partie active. Un siège orphelin (appareil fermé) dans
+   * un salon d'attente est libéré ; un siège vivant ou une partie commencée sur
+   * un autre appareil bloque l'entrée (le joueur peut reprendre sa partie).
+   */
+  function releaseSeatFor(socket, token) {
+    const seat = seatOf(token);
+    if (!seat || seat.player.socketId === socket.id) return { ok: true };
+    const { room, player } = seat;
+    if (socketLive(player.socketId) && player.connected) {
+      return { ok: false, code: "game_active", error: "Tu es déjà dans une partie Bombe sur un autre appareil." };
+    }
+    if (room.phase === "lobby") {
+      removePlayer(room, player);
+      emit(room);
+      return { ok: true };
+    }
+    return { ok: false, code: "game_active", error: "Tu as une partie Bombe en cours : reprends-la depuis l’accueil." };
+  }
+
+  /** Pseudo officiel + contrôle de présence avant toute entrée dans un salon. */
+  async function admit(socket, payload) {
+    const who = identity(payload);
+    if (who.error) return who;
+    const token = String(who.walletToken || "");
+    if (token) {
+      if (typeof officialName === "function") {
+        try {
+          const name = cleanName(await officialName(token));
+          if (name) who.name = name;
+        } catch {}
+      }
+      if (typeof enterGuard === "function") {
+        const guard = await enterGuard(socket, token);
+        if (guard && guard.ok === false) return { error: guard.error, code: guard.code };
+      }
+      const own = releaseSeatFor(socket, token);
+      if (!own.ok) return { error: own.error, code: own.code };
+    }
+    return who;
   }
 
   /** Un joueur ne peut être que dans une partie Bombe à la fois. */
@@ -819,9 +883,9 @@ function createBombMode(io, {
   sweeper.unref?.();
 
   io.on("connection", socket => {
-    socket.on("bomb:create", (payload = {}, cb = () => {}) => {
-      const who = identity(payload);
-      if (who.error) return cb({ ok: false, error: who.error });
+    socket.on("bomb:create", async (payload = {}, cb = () => {}) => {
+      const who = await admit(socket, payload);
+      if (who.error) { if (who.code === "game_active") socket.emit?.("game:activeHint"); return cb({ ok: false, code: who.code, error: who.error }); }
       leaveCurrent(socket);
       const room = newRoom("private");
       const player = addPlayer(room, socket, who);
@@ -830,9 +894,9 @@ function createBombMode(io, {
       emit(room);
     });
 
-    socket.on("bomb:quick", (payload = {}, cb = () => {}) => {
-      const who = identity(payload);
-      if (who.error) return cb({ ok: false, error: who.error });
+    socket.on("bomb:quick", async (payload = {}, cb = () => {}) => {
+      const who = await admit(socket, payload);
+      if (who.error) { if (who.code === "game_active") socket.emit?.("game:activeHint"); return cb({ ok: false, code: who.code, error: who.error }); }
       leaveCurrent(socket);
       let room = openQuickRoom();
       if (room) {
@@ -853,14 +917,17 @@ function createBombMode(io, {
       scheduleQuickFill(room);
     });
 
-    socket.on("bomb:join", (payload = {}, cb = () => {}) => {
-      const who = identity(payload);
-      if (who.error) return cb({ ok: false, error: who.error });
+    socket.on("bomb:join", async (payload = {}, cb = () => {}) => {
+      const who = await admit(socket, payload);
+      if (who.error) { if (who.code === "game_active") socket.emit?.("game:activeHint"); return cb({ ok: false, code: who.code, error: who.error }); }
       const room = rooms.get(cleanCode(payload.code));
       if (!room || room.mode !== "private") return cb({ ok: false, error: "Salon Bombe introuvable." });
       leaveCurrent(socket, room.code);
       if (room.phase !== "lobby") return cb({ ok: false, error: "La partie a déjà commencé." });
       if (room.players.length >= MAX_PLAYERS) return cb({ ok: false, error: "Le salon est complet (8 joueurs)." });
+      if (who.walletToken && room.players.some(item => !item.isBot && item.walletToken === String(who.walletToken))) {
+        return cb({ ok: false, code: "game_active", error: "Tu es déjà dans ce salon." });
+      }
       const player = addPlayer(room, socket, who);
       cb({ ok: true, code: room.code, playerId: player.id, state: publicState(room) });
       emit(room);
@@ -870,6 +937,24 @@ function createBombMode(io, {
       const room = rooms.get(cleanCode(payload.code));
       const player = room?.players.find(item => item.id === String(payload.playerId || "") && !item.isBot);
       if (!room || !player) return cb({ ok: false, error: "Partie terminée." });
+      // Le siège appartient à un portefeuille : le code du salon et l'identifiant
+      // du siège (visibles de tous les joueurs) ne suffisent pas à le reprendre.
+      const token = validWalletToken(payload.walletToken);
+      if (!token || !player.walletToken || token !== player.walletToken) {
+        return cb({ ok: false, code: "not_owner", error: "Cette place appartient à un autre joueur." });
+      }
+      if (player.socketId && player.socketId !== socket.id) {
+        // Reprise depuis un autre appareil : l'ancien est détaché et prévenu.
+        const previous = io.sockets?.sockets?.get?.(player.socketId);
+        if (previous) {
+          previous.leave?.(channel(room));
+          if (previous.data?.bombRoom === room.code) {
+            delete previous.data.bombRoom;
+            delete previous.data.bombPlayerId;
+          }
+          previous.emit?.("game:takenOver", { mode: "bomb", code: room.code });
+        }
+      }
       if (player.dropTimer) clearTimer(player.dropTimer);
       player.dropTimer = null;
       player.socketId = socket.id;
@@ -995,6 +1080,15 @@ function createBombMode(io, {
     rooms,
     publicState,
     hasRoom: code => rooms.has(String(code || "")),
+    /** Partie Bombe active d'un portefeuille : { code, playerId, phase, connected } ou null. */
+    activeFor(token) {
+      const seat = seatOf(token);
+      return seat ? { code: seat.room.code, playerId: seat.player.id, phase: seat.room.phase, live: socketLive(seat.player.socketId) && seat.player.connected } : null;
+    },
+    /** Libère un siège orphelin avant d'entrer en Classique ; refuse si la partie est vivante. */
+    releaseFor(socket, token) {
+      return releaseSeatFor(socket, token);
+    },
     roomPolicy,
     /** Invitation d'amis : salon privé ouvert dont l'invitant fait partie. */
     canInvite(walletToken, code) {

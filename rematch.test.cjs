@@ -388,6 +388,7 @@ function privateRematchHarness() {
   const context = {
     quickMatch: { cancel: socket => { calls.push(["cancel", socket.id]); return true; } },
     ptitBacReleaseRoomsBeforeNewSession: async (socket) => { calls.push(["release", socket.id]); return { ok: true }; },
+    bombPresenceBlock: () => null,
     getRoom: code => rooms.get(code),
     uniqueRoomPlayerName: (room, name) => room.players.some(p => p.name === name) ? name + " 2" : name,
     createGameRoom(socket, payload, cb, mode) {

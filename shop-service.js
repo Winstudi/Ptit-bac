@@ -1,4 +1,5 @@
 "use strict";
+const { validWalletToken } = require("./identity-validators.js");
 
 const crypto = require("crypto");
 const { getPool, ensureDatabaseSchema } = require("./db.js");
@@ -137,10 +138,6 @@ function dailyWindow(now = Date.now()) {
   };
 }
 
-function validWalletToken(value) {
-  const token = String(value || "").trim();
-  return /^[a-f0-9]{48}$/i.test(token) ? token : "";
-}
 
 function normalizeCurrency(value) {
   return value === "gems" ? "gems" : "coins";

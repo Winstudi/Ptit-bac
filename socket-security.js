@@ -1,4 +1,6 @@
 "use strict";
+const { validWalletToken: walletToken } = require("./identity-validators.js");
+const { clientIp } = require("./identity-client-ip.js");
 
 const GLOBAL_POLICY = Object.freeze({
   limit: 150,
@@ -246,29 +248,17 @@ function safeText(value, max = 120) {
   return String(value || "").trim().slice(0, max);
 }
 
-function walletToken(value) {
-  const token = safeText(value, 64);
-  return /^[a-f0-9]{48}$/i.test(token) ? token.toLowerCase() : "";
-}
 
 function isAuthorizedAdminSocket(socket) {
   return socket?.data?.isAccountAdmin === true && !!walletToken(socket?.data?.accountWalletToken);
 }
 
 function clientNetworkKey(socket) {
-  const direct = safeText(
-    socket?.handshake?.address ||
-    socket?.conn?.remoteAddress ||
-    "",
-    80
-  );
-
-  // Ignore untrusted forwarding headers. A trusted edge can be configured explicitly.
-  const hops = Math.max(0, Math.min(5, Number(process.env.PTITBAC_TRUST_PROXY_HOPS) || 0));
-  const forwarded = String(socket?.handshake?.headers?.["x-forwarded-for"] || "")
-    .split(",").map(value => safeText(value, 80)).filter(Boolean);
-  const trustedAddress = hops && forwarded.length >= hops ? forwarded[forwarded.length - hops] : "";
-  return trustedAddress || direct || safeText(socket?.id, 80) || "unknown";
+  const ip = clientIp({
+    headers: socket?.handshake?.headers || {},
+    address: socket?.handshake?.address || socket?.conn?.remoteAddress || ""
+  });
+  return safeText(ip, 80) || safeText(socket?.id, 80) || "unknown";
 }
 
 function knownSocketToken(socket) {

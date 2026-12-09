@@ -466,7 +466,83 @@ function continueConnectedSession() {
     clearSession();
   }
   renderHome();
+  offerActiveGame();
 }
+
+/*
+ * Reprise d'une partie depuis un autre appareil : un joueur n'a qu'une partie
+ * active (Classique ou Bombe). Si elle tourne ailleurs, on propose de la
+ * reprendre ici ; l'ancien appareil est alors détaché par le serveur.
+ */
+let activeGameOffered = "";
+let activeGameCheckedAt = 0;
+function offerActiveGame() {
+  if (session.code || !session.walletToken || !socket.connected) return;
+  if (Date.now() - activeGameCheckedAt < 3000) return;
+  activeGameCheckedAt = Date.now();
+  socket.timeout(6000).emit("game:active", { walletToken: session.walletToken }, (err, res) => {
+    const game = !err && res?.ok ? res.game : null;
+    if (!game || session.code) return;
+    if (game.mode === "bomb") {
+      // Même appareil : le module Bombe se reconnecte déjà tout seul.
+      try {
+        const local = JSON.parse(sessionStorage.getItem("ptitbac_bomb_session") || "null");
+        if (local?.code === game.code) return;
+      } catch {}
+    }
+    const key = `${game.mode}:${game.code}:${game.playerId}`;
+    if (activeGameOffered === key) return;
+    activeGameOffered = key;
+    showResumeGameModal(game);
+  });
+}
+
+function showResumeGameModal(game) {
+  document.querySelector(".ptb-resume-backdrop")?.remove();
+  const label = game.mode === "bomb" ? "Bombe" : "Classique";
+  const overlay = document.createElement("div");
+  overlay.className = "ptb-resume-backdrop ptb-exit-backdrop";
+  overlay.innerHTML = `
+    <section class="ptb-exit-modal" role="dialog" aria-modal="true" aria-labelledby="ptbResumeTitle">
+      <h2 id="ptbResumeTitle">Partie en cours</h2>
+      <p class="ptb-exit-text">Tu as une partie ${escapeHtml(label)} en cours sur un autre appareil. Tu peux la reprendre ici.</p>
+      <div class="ptb-exit-actions">
+        <button type="button" data-action="later">Plus tard</button>
+        <button type="button" data-action="resume">Reprendre ici</button>
+      </div>
+    </section>`;
+  overlay.addEventListener("click", event => {
+    const action = event.target?.dataset?.action;
+    if (event.target === overlay || action === "later") {
+      overlay.remove();
+      return;
+    }
+    if (action !== "resume") return;
+    overlay.remove();
+    if (game.mode === "bomb") {
+      window.PtitBacBomb?.resume?.(game.code, game.playerId);
+      return;
+    }
+    saveSession(game.code, game.playerId);
+    continueConnectedSession();
+  });
+  document.body.appendChild(overlay);
+  overlay.querySelector('[data-action="resume"]')?.focus({ preventScroll:true });
+}
+window.PtitBacActiveGame = { check: offerActiveGame };
+// Entrée refusée car une partie est déjà active : on propose de la reprendre.
+socket.on("game:activeHint", () => {
+  activeGameOffered = "";
+  activeGameCheckedAt = 0;
+  setTimeout(offerActiveGame, 300);
+});
+
+socket.on("game:takenOver", data => {
+  if (data?.mode !== "classic") return;
+  clearSession();
+  renderHome();
+  toast("Ta partie a été reprise sur un autre appareil.");
+});
 
 socket.on("connect", () => {
   const explicitGuest = localStorage.getItem("ptitbac_guest_mode") === "1";

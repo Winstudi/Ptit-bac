@@ -1,5 +1,6 @@
 /** Friends socket handlers, explicitly installed by server.js. */
 "use strict";
+const { validWalletToken, profileName, profileNameProblem, PROFILE_AVATARS } = require("./identity-validators.js");
 
 const { getPool, ensureDatabaseSchema } = require("./db.js");
 const presence = require("./presence-service.js");
@@ -8,32 +9,25 @@ const DATABASE_URL = String(process.env.DATABASE_URL || "").trim();
 const pool = getPool();
 
 
-function cleanUsername(value) {
-  const text = String(value || "").trim().replace(/\s+/g, " ");
-  return text.slice(0, 24) || "Joueur";
-}
 
-function cleanAvatar(value) {
-  return String(value || "🐼").trim().slice(0, 120) || "🐼";
-}
 
-function validWalletToken(value) {
-  const token = String(value || "").trim();
-  return /^[a-f0-9]{48}$/i.test(token) ? token : "";
-}
 
 async function ensureSchema() {
   return ensureDatabaseSchema();
 }
 
-async function ensureProfile(payload = {}) {
+async function ensureProfile(payload = {}, { profileSetup = false } = {}) {
   await ensureSchema();
 
   const walletToken = validWalletToken(payload.walletToken);
   if (!walletToken) throw new Error("Session joueur invalide");
 
-  const username = cleanUsername(payload.username);
-  const avatar = cleanAvatar(payload.avatar);
+  // Le pseudo et l'avatar ne sont écrits qu'à la création du profil ou à
+  // l'étape « Crée ton profil ». Ensuite, seuls profile:update (pseudo) et
+  // l'inventaire (avatar équipé) les modifient : le module amis ne réécrit
+  // plus le profil avec ce que le client envoie à chaque appel.
+  const username = profileName(payload.username) || "Joueur";
+  const avatar = PROFILE_AVATARS.includes(String(payload.avatar || "")) ? String(payload.avatar) : PROFILE_AVATARS[0];
   let found = await pool.query(
     `SELECT id, friend_code, username, avatar, wallet_token, created_at, last_seen
        FROM public.users
@@ -46,10 +40,11 @@ async function ensureProfile(payload = {}) {
     found = await pool.query(
       `INSERT INTO public.users(friend_code, username, avatar, wallet_token, last_seen, updated_at)
        VALUES('AUTO',$1,$2,$3,now(),now())
+       ON CONFLICT(wallet_token) DO UPDATE SET last_seen=now()
        RETURNING id, friend_code, username, avatar, wallet_token, created_at, last_seen`,
       [username, avatar, walletToken]
     );
-  } else {
+  } else if (profileSetup && profileName(payload.username)) {
     found = await pool.query(
       `UPDATE public.users
           SET username = $2,
@@ -60,6 +55,8 @@ async function ensureProfile(payload = {}) {
         RETURNING id, friend_code, username, avatar, wallet_token, created_at, last_seen`,
       [walletToken, username, avatar]
     );
+  } else {
+    await pool.query("UPDATE public.users SET last_seen = now() WHERE wallet_token = $1", [walletToken]);
   }
 
   return found.rows[0];
@@ -143,8 +140,8 @@ async function getFriendData(userId) {
   };
 }
 
-async function identityForSocket(socket, payload = {}) {
-  const profile = await ensureProfile(payload);
+async function identityForSocket(socket, payload = {}, options = {}) {
+  const profile = await ensureProfile(payload, options);
 
   if (socket.data.ptitUserId && socket.data.ptitUserId !== profile.id) {
     presence.remove(socket.data.ptitUserId, socket.id);
@@ -279,8 +276,12 @@ function installFriends(io, game = {}) {
     }
 
     socket.on("friends:bootstrap", async (payload, callback = () => {}) => {
+      if (payload?.profileSetup === true) {
+        const problem = profileNameProblem(payload.username);
+        if (problem) return callback({ ok: false, error: problem });
+      }
       try {
-        const profile = await identityForSocket(socket, payload);
+        const profile = await identityForSocket(socket, payload, { profileSetup: payload?.profileSetup === true });
         const data = await getFriendData(profile.id);
         callback({
           ok: true,

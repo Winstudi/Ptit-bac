@@ -1,4 +1,8 @@
 "use strict";
+
+// Un portefeuille distinct par joueur simulé (reconnexion vérifiée par portefeuille).
+let tokenSeq = 0;
+const nextToken = () => (++tokenSeq).toString(16).padStart(48, "0");
 // Simulateur : parties aléatoires sur le vrai bomb-mode.js, invariants vérifiés à chaque diffusion.
 const { EventEmitter } = require("node:events");
 const { createBombMode, wordsFor } = require("./bomb-mode.js");
@@ -57,9 +61,10 @@ async function game(opts) {
   let code;
   if (mode === "private") {
     const host = h.connect();
-    const c = await host.call("bomb:create", { name: "H0" });
-    code = c.code; people.push({ s: host, id: c.playerId });
-    for (let i = 1; i < humans; i++) { const s = h.connect(); const j = await s.call("bomb:join", { code, name: "H" + i }); people.push({ s, id: j.playerId }); }
+    const t0 = nextToken();
+    const c = await host.call("bomb:create", { name: "H0", walletToken: t0 });
+    code = c.code; people.push({ s: host, id: c.playerId, token: t0 });
+    for (let i = 1; i < humans; i++) { const s = h.connect(); const t = nextToken(); const j = await s.call("bomb:join", { code, name: "H" + i, walletToken: t }); people.push({ s, id: j.playerId, token: t }); }
     for (let i = 0; i < bots; i++) await host.call("bomb:addBot", { code, playerId: c.playerId });
     await host.call("bomb:updateSettings", { code, playerId: c.playerId, lives, fuseSeconds: fuse });
     for (const p of people) await p.s.call("bomb:setReady", { code, playerId: p.id, ready: true });
@@ -68,7 +73,7 @@ async function game(opts) {
     if (clicks) { const again = await host.call("bomb:start", { code, playerId: c.playerId }); if (again?.ok) issues.push("double lancement accepté"); }
     if (!st.ok) return [`start refusé: ${st.error}`];
   } else {
-    for (let i = 0; i < humans; i++) { const s = h.connect(); const j = await s.call("bomb:quick", { name: "Q" + i }); code = j.code; people.push({ s, id: j.playerId }); }
+    for (let i = 0; i < humans; i++) { const s = h.connect(); const t = nextToken(); const j = await s.call("bomb:quick", { name: "Q" + i, walletToken: t }); code = j.code; people.push({ s, id: j.playerId, token: t }); }
     await h.advance(60_000);
   }
   const byId = new Map(people.map(p => [p.id, p]));
@@ -128,7 +133,7 @@ async function game(opts) {
         const victim = byId.get(alive[ri(alive.length)].id);
         const r = rnd();
         if (r < 0.4) { victim.s.emit("disconnect"); victim.away = true; awayAt[victim.id] = h.now(); }
-        else if (r < 0.8 && victim.away) { const s = h.connect(); victim.s = s; victim.away = false; await s.call("bomb:reconnect", { code, playerId: victim.id }); }
+        else if (r < 0.8 && victim.away) { const s = h.connect(); victim.s = s; victim.away = false; await s.call("bomb:reconnect", { code, playerId: victim.id, walletToken: victim.token }); }
         else if (r >= 0.8 && !victim.away) { await victim.s.call("bomb:leave", { code, playerId: victim.id }); left.add(victim.id); leftAt[victim.id] = h.now(); }
       }
     }

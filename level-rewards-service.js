@@ -1,4 +1,5 @@
 "use strict";
+const { validWalletToken } = require("./identity-validators.js");
 
 const LEVEL_REWARDS = Object.freeze({
   1: Object.freeze({ type:"tag", itemType:"tag", itemId:"tag_debutant", label:"Tag débutant" }),
@@ -53,10 +54,6 @@ const LEVEL_REWARDS = Object.freeze({
   50: Object.freeze({ type:"frame", itemType:"frame", itemId:"frame-prestige", label:"Cadre prestige" })
 });
 
-function validWalletToken(value) {
-  const token = String(value || "").trim();
-  return /^[a-f0-9]{48}$/i.test(token) ? token : "";
-}
 
 function normalizeLevel(value) {
   const level = Math.floor(Number(value) || 0);

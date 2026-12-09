@@ -528,7 +528,8 @@
       profileResult = await emitAck("friends:bootstrap", {
         walletToken,
         username:name,
-        avatar
+        avatar,
+        profileSetup:true
       }, 12000);
     } else {
       // Un invité n'a pas de compte permanent : il conserve le flux social +
@@ -536,7 +537,8 @@
       profileResult = await emitAck("friends:bootstrap", {
         walletToken,
         username:name,
-        avatar
+        avatar,
+        profileSetup:true
       }, 12000);
 
       if (!profileResult?.ok) {
@@ -632,6 +634,23 @@
     setTimeout(() => socket.connect(), 0);
   }
 
+  const SESSION_END_CODES = new Set(["session_expired", "session_revoked", "account_suspended"]);
+  let resumeAttempts = 0;
+  let resumeRetryTimer = null;
+
+  /** Nouvelle tentative de reprise, avec une attente croissante (2 s à 30 s). */
+  function scheduleResumeRetry() {
+    if (resumeRetryTimer) return;
+    const delay = Math.min(30000, 2000 * 2 ** Math.min(resumeAttempts, 4));
+    resumeAttempts += 1;
+    resumeRetryTimer = setTimeout(() => {
+      resumeRetryTimer = null;
+      if (!accountSessionToken()) return;
+      if (socket?.connected) resumeAccount();
+      // Sinon l'événement « connect » relancera la reprise.
+    }, delay);
+  }
+
   async function resumeAccount() {
     const token = accountSessionToken();
     if (!token) {
@@ -643,12 +662,26 @@
     const result = await emitAck("auth:resume", { sessionToken:token }, 10000);
     if (!result?.ok || !result.account?.walletToken) {
       authBusy = false;
-      localStorage.removeItem(ACCOUNT_SESSION_KEY);
-      accountState = null;
-      renderGate("login", { required:true });
-      setMessage("Ta session a expiré. Reconnecte-toi.", "error");
+      // Seul un refus explicite du serveur met fin à la session. Une coupure
+      // réseau, un délai dépassé ou un service momentanément indisponible
+      // (réveil du serveur) ne doivent jamais déconnecter le joueur.
+      if (result?.ok === false && SESSION_END_CODES.has(result.code)) {
+        resumeAttempts = 0;
+        localStorage.removeItem(ACCOUNT_SESSION_KEY);
+        accountState = null;
+        renderGate("login", { required:true });
+        setMessage(
+          result.code === "account_suspended"
+            ? "Ce compte est actuellement suspendu."
+            : "Ta session a expiré. Reconnecte-toi.",
+          "error"
+        );
+        return;
+      }
+      scheduleResumeRetry();
       return;
     }
+    resumeAttempts = 0;
 
     saveAccount(result);
     const currentWallet = String(session?.walletToken || "");
@@ -712,9 +745,21 @@
     socket.disconnect();
     socket.connect();
   }
+  let reconnectDelay = 2000;
   socket.on("connect_error", error => {
-    if (error?.data?.code === "session_expired") handleExpiredSession();
+    if (error?.data?.code === "session_expired") {
+      handleExpiredSession();
+      return;
+    }
+    // Refus temporaire du serveur (base indisponible au réveil) : Socket.IO ne
+    // retente pas seul après un refus du middleware, on relance donc nous-mêmes.
+    if (socket.active === false) {
+      const delay = reconnectDelay;
+      reconnectDelay = Math.min(30000, reconnectDelay * 2);
+      setTimeout(() => { if (!socket.connected) socket.connect(); }, delay);
+    }
   });
+  socket.on("connect", () => { reconnectDelay = 2000; });
   socket.on("auth:expired", handleExpiredSession);
 
   socket.on("connect", () => {

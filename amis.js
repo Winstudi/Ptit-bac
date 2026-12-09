@@ -240,7 +240,7 @@
   function avatarMarkup(value, className = "") {
     const avatar = value || "🐼";
     if (isImageAvatar(avatar)) {
-      return `<img class="${className}" src="${avatar}" alt="" draggable="false">`;
+      return `<img class="${className}" src="${escapeHtml(avatar)}" alt="" draggable="false">`;
     }
     return `<span>${escapeHtml(avatar)}</span>`;
   }
@@ -1090,7 +1090,7 @@
 
   function avatar(value, cls = "") {
     const v = value || "🐼";
-    if (isImageAvatar(v)) return `<img class="${cls}" src="${v}" alt="" draggable="false">`;
+    if (isImageAvatar(v)) return `<img class="${cls}" src="${escapeHtml(v)}" alt="" draggable="false">`;
     return `<span>${escapeHtml(v)}</span>`;
   }
 

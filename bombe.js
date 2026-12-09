@@ -986,7 +986,8 @@
     const saved = storedSession();
     if (!saved?.code || !saved?.playerId) return;
     me = saved;
-    socket.emit("bomb:reconnect", saved, res => {
+    // Le siège est rattaché au portefeuille : le serveur refuse une reprise sans lui.
+    socket.emit("bomb:reconnect", { ...saved, walletToken: walletToken() }, res => {
       if (!res?.ok) {
         clearSession();
         if (root && !state) unmount();
@@ -1002,6 +1003,12 @@
     socket.on("bomb:typing", onTyping);
     socket.on("economy:update", () => setTimeout(refreshWallet, 0));
     socket.on("wallet:update", () => setTimeout(refreshWallet, 0));
+    socket.on("game:takenOver", data => {
+      if (data?.mode !== "bomb") return;
+      clearSession();
+      unmount();
+      say("Ta partie Bombe a été reprise sur un autre appareil.");
+    });
     socket.on("bomb:kicked", () => {
       say("Tu as été retiré du salon Bombe.");
       clearSession();
@@ -1037,6 +1044,12 @@
     quick,
     create,
     tryJoin,
+    /** Reprise d'une partie Bombe en cours sur un autre appareil. */
+    resume(code, playerId) {
+      if (!code || !playerId) return;
+      saveSession(code, playerId);
+      reconnect();
+    },
     chooseMode,
     close,
     commsContext

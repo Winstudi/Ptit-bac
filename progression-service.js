@@ -1,4 +1,5 @@
 "use strict";
+const { validWalletToken } = require("./identity-validators.js");
 
 const { isEconomyMode } = require("./room-mode-rules.js");
 
@@ -7,10 +8,6 @@ const ROUND_XP = 10;
 const VALID_ANSWER_XP = 2;
 const RANK_BONUS = Object.freeze({ 1: 20, 2: 12, 3: 6 });
 
-function validWalletToken(value) {
-  const token = String(value || "").trim();
-  return /^[a-f0-9]{48}$/i.test(token) ? token : "";
-}
 
 function xpForNextLevel(level) {
   const safeLevel = Math.max(1, Math.min(MAX_LEVEL, Math.floor(Number(level) || 1)));

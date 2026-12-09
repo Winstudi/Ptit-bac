@@ -33,7 +33,8 @@ test("les anciens générateurs de codes amis ont disparu", () => {
 });
 
 test("les chemins d’avatar ne sont plus tronqués à 16 caractères", () => {
-  assert.match(source("friends-hook.js"), /slice\(0, 120\)/);
+  // Le module amis n'accepte plus qu'un avatar de la liste officielle (aucune troncature possible).
+  assert.match(source("friends-hook.js"), /PROFILE_AVATARS\.includes/);
   assert.match(source("server.js"), /avatar \|\| "🐼"\)\.slice\(0,120\)/);
 });
 
@@ -122,13 +123,14 @@ test("une nouvelle partie libère automatiquement l’ancien salon du même prof
     /socket\.on\("room:create", async \(payload = \{\}, cb = \(\) => \{\}\) => \{([\s\S]*?)\n  \}\);/
   )?.[1] || "";
   assert.match(create, /ptitBacReleaseRoomsBeforeNewSession/);
-  assert.match(create, /createGameRoom\(socket, payload, cb\)/);
+  // Le pseudo et le code ami officiels remplacent ceux envoyés par le client.
+  assert.match(create, /createGameRoom\(socket, await withOfficialProfile\(socket, payload\), cb\)/);
 
   const join = server.match(
     /socket\.on\("room:join", async \(payload = \{\}, cb = \(\) => \{\}\) => \{([\s\S]*?)\n  \}\);/
   )?.[1] || "";
   assert.match(join, /ptitBacReleaseRoomsBeforeNewSession/);
-  assert.match(join, /joinGameRoom\(socket, payload, cb\)/);
+  assert.match(join, /joinGameRoom\(socket, await withOfficialProfile\(socket, payload\), cb\)/);
 });
 
 

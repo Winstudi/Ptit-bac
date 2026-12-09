@@ -1,4 +1,5 @@
 "use strict";
+const { validWalletToken } = require("./identity-validators.js");
 
 const crypto = require("crypto");
 const { progressionFromTotalXp } = require("./progression-service.js");
@@ -64,10 +65,6 @@ const PARIS_FORMATTER = new Intl.DateTimeFormat("en-CA", {
   hourCycle:"h23"
 });
 
-function validWalletToken(value) {
-  const token = String(value || "").trim();
-  return /^[a-f0-9]{48}$/i.test(token) ? token : "";
-}
 
 function parisParts(ms = Date.now()) {
   const out = {};

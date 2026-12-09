@@ -1,7 +1,7 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createSessionAccess } = require("./session-access.js");
+const { createSessionAccess, invalidateWallet } = require("./session-access.js");
 const { createKeyedWriteQueue } = require("./db-wallet-write-queue.js");
 const { clientNetworkKey, identityKey, isAuthorizedAdminSocket } = require("./socket-security.js");
 
@@ -16,9 +16,13 @@ test("la session révoquée ou le compte banni sont refusés sans reconnexion", 
   const socket = { data:{} };
   assert.equal(await access.authenticate(socket, "b".repeat(64)), true);
   assert.equal(await access.authorize(socket, "shop:purchase", {}), true);
+  // La vérification est gardée 30 s en cache ; une déconnexion ou une
+  // suspension l'invalide immédiatement pour tous les sockets du portefeuille.
   rows = [];
+  invalidateWallet("a".repeat(48));
   assert.equal(await access.authorize(socket, "shop:purchase", {}), false);
   rows = [{ user_id:"user", wallet_token:"a".repeat(48), admin_banned:true }];
+  invalidateWallet("a".repeat(48));
   assert.equal(await access.authorize(socket, "room:create", {}), false);
 });
 

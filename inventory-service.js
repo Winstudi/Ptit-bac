@@ -1,4 +1,5 @@
 "use strict";
+const { validWalletToken } = require("./identity-validators.js");
 
 const ITEM_TYPES = Object.freeze(["avatar", "frame", "tag"]);
 const ITEM_TYPE_SET = new Set(ITEM_TYPES);
@@ -248,10 +249,6 @@ function parseCatalogKey(value) {
   };
 }
 
-function validWalletToken(value) {
-  const token = String(value || "").trim();
-  return /^[a-f0-9]{48}$/i.test(token) ? token : "";
-}
 
 function normalizeItemType(value) {
   const type = String(value || "").trim().toLowerCase();

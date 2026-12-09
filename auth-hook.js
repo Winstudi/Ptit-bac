@@ -1,15 +1,37 @@
 "use strict";
+const { validWalletToken, normalizeEmail } = require("./identity-validators.js");
 
 const { createAccountAuthService } = require("./account-auth.js");
+const { bindAccountSocket, invalidateWallet } = require("./session-access.js");
 
 
-function normalizeAccountEmail(value) {
-  return String(value || "").trim().toLowerCase().slice(0, 254);
-}
 
-function validWalletToken(value) {
-  const token = String(value || "").trim().toLowerCase();
-  return /^[a-f0-9]{48}$/i.test(token) ? token : "";
+
+// Échecs de connexion par e-mail visé : 8 échecs en 15 min bloquent ce seul
+// compte pendant 15 min (la limite par adresse IP reste dans socket-security).
+function createLoginGuard({ now = Date.now, maxFailures = 8, windowMs = 15 * 60_000 } = {}) {
+  const failures = new Map();
+  function prune(at) {
+    if (failures.size < 2000) return;
+    for (const [key, entry] of failures) if (at - entry.first > windowMs) failures.delete(key);
+  }
+  return {
+    blockedFor(email) {
+      const entry = email && failures.get(email);
+      if (!entry) return 0;
+      const at = now();
+      if (at - entry.first > windowMs) { failures.delete(email); return 0; }
+      return entry.count >= maxFailures ? Math.max(1, entry.first + windowMs - at) : 0;
+    },
+    failure(email) {
+      const at = now();
+      prune(at);
+      const entry = failures.get(email);
+      if (!entry || at - entry.first > windowMs) failures.set(email, { first: at, count: 1 });
+      else entry.count += 1;
+    },
+    success(email) { failures.delete(email); }
+  };
 }
 
 function installAccountAuth(io, options = {}) {
@@ -17,6 +39,7 @@ function installAccountAuth(io, options = {}) {
   if (io.__ptitBacAccountAuthInstalled) return io.__ptitBacAccountAuthInstalled;
 
   const service = options.service || createAccountAuthService(options);
+  const loginGuard = options.loginGuard || createLoginGuard();
   const database = options.getPool || (() => require("./db.js").getPool());
 
   function reply(ack, payload) {
@@ -30,6 +53,7 @@ function installAccountAuth(io, options = {}) {
       console.error("Compte joueur:", error?.message || error);
       reply(ack, {
         ok:false,
+        code:"service_unavailable",
         error:"Le service de compte est momentanément indisponible."
       });
     }
@@ -48,20 +72,21 @@ function installAccountAuth(io, options = {}) {
   }
 
   async function bindAccountToSocket(socket, account) {
-    socket.data.authInvalidated = false;
-    socket.data.accountUserId = account.userId;
-    socket.data.accountWalletToken = account.walletToken;
-    socket.data.walletToken = account.walletToken;
-    socket.data.accountEmail = normalizeAccountEmail(account.email);
-    socket.data.accountSessionToken = account.sessionToken || "";
-    socket.data.isAccountAdmin = false;
+    let isAdmin = false;
     const db = database?.();
     if (db) {
       const result = await db.query(
         "SELECT wallet_token FROM public.ptitbac_admin_owner WHERE singleton=true LIMIT 1"
       );
-      socket.data.isAccountAdmin = result.rows[0]?.wallet_token === account.walletToken;
+      isAdmin = result.rows[0]?.wallet_token === account.walletToken;
     }
+    bindAccountSocket(socket, {
+      userId: account.userId,
+      walletToken: account.walletToken,
+      sessionToken: account.sessionToken || "",
+      isAdmin,
+      email: normalizeEmail(account.email)
+    });
   }
 
   Promise.resolve()
@@ -83,9 +108,22 @@ function installAccountAuth(io, options = {}) {
 
     socket.on("auth:login", (payload = {}, ack) => {
       run(ack, async () => {
+        const email = normalizeEmail(payload.email);
+        const blocked = loginGuard.blockedFor(email);
+        if (blocked) {
+          return {
+            ok:false,
+            code:"login_throttled",
+            retryAfterMs:blocked,
+            error:`Trop de tentatives pour ce compte. Réessaie dans ${Math.ceil(blocked / 60000)} min.`
+          };
+        }
         const result = await service.login(payload);
         if (result?.ok && result.account) {
+          loginGuard.success(email);
           await bindAccountToSocket(socket, result.account);
+        } else if (email) {
+          loginGuard.failure(email);
         }
         return result;
       });
@@ -127,6 +165,7 @@ function installAccountAuth(io, options = {}) {
     socket.on("auth:logout", (payload = {}, ack) => {
       run(ack, async () => {
         const result = await service.logout(payload);
+        invalidateWallet(socket.data.accountWalletToken);
         socket.data.authInvalidated = true;
         socket.data.accountUserId = "";
         socket.data.accountWalletToken = "";
@@ -205,3 +244,4 @@ function installAccountAuth(io, options = {}) {
 }
 
 module.exports = installAccountAuth;
+module.exports.createLoginGuard = createLoginGuard;

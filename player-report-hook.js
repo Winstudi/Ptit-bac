@@ -1,4 +1,5 @@
 "use strict";
+const { validWalletToken } = require("./identity-validators.js");
 
 const crypto = require("crypto");
 const { getPool, ensureDatabaseSchema } = require("./db.js");
@@ -10,10 +11,6 @@ function ensureSchema() {
   return ensureDatabaseSchema();
 }
 
-function validWalletToken(value) {
-  const token = String(value || "").trim();
-  return /^[a-f0-9]{48}$/i.test(token) ? token : "";
-}
 
 function installPlayerReports(io) {
   if (!pool) {

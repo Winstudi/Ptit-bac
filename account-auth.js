@@ -3,6 +3,13 @@
 const crypto = require("crypto");
 const { promisify } = require("util");
 const { DEFAULT_COINS } = require("./economy-config.js");
+const {
+  PROFILE_AVATARS,
+  normalizeEmail,
+  validEmail,
+  validSessionToken,
+  profileNameProblem
+} = require("./identity-validators.js");
 
 const scryptAsync = promisify(crypto.scrypt);
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -10,24 +17,10 @@ const PASSWORD_MIN_LENGTH = 8;
 const PASSWORD_MAX_LENGTH = 128;
 const USERNAME_MAX_LENGTH = 24;
 const PROFILE_USERNAME_MAX_LENGTH = 16;
-const PROFILE_AVATARS = Object.freeze([
-  "/a1.webp",
-  "/a2.webp",
-  "/a3.webp",
-  "/a4.webp",
-  "/a5.webp"
-]);
 
 let sharedSchemaPromise = null;
 
-function normalizeEmail(value) {
-  return String(value || "").trim().toLowerCase().slice(0, 254);
-}
 
-function validEmail(value) {
-  const email = normalizeEmail(value);
-  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/i.test(email);
-}
 
 function normalizeUsername(value) {
   return String(value || "").trim().replace(/\s+/g, " ").slice(0, USERNAME_MAX_LENGTH);
@@ -85,9 +78,6 @@ function hashSessionToken(token) {
   return crypto.createHash("sha256").update(String(token || ""), "utf8").digest("hex");
 }
 
-function validSessionToken(token) {
-  return /^[a-f0-9]{64}$/i.test(String(token || "").trim());
-}
 
 async function ensureAuthSchema(pool, ensureSharedSchema) {
   if (sharedSchemaPromise) return sharedSchemaPromise;
@@ -369,7 +359,7 @@ function createAccountAuthService(options = {}) {
   async function resume({ sessionToken }) {
     const raw = String(sessionToken || "").trim();
     if (!validSessionToken(raw)) {
-      return { ok:false, error:"Session expirée." };
+      return { ok:false, code:"session_expired", error:"Session expirée." };
     }
 
     const db = await schema();
@@ -398,8 +388,11 @@ function createAccountAuthService(options = {}) {
       [tokenHash]
     );
 
-    if (!result.rowCount || result.rows[0].admin_banned) {
-      return { ok:false, error:"Session expirée." };
+    if (!result.rowCount) {
+      return { ok:false, code:"session_expired", error:"Session expirée." };
+    }
+    if (result.rows[0].admin_banned) {
+      return { ok:false, code:"account_suspended", error:"Ce compte est actuellement suspendu." };
     }
 
     const row = result.rows[0];
@@ -427,8 +420,9 @@ function createAccountAuthService(options = {}) {
     if (!safeUserId || !/^[a-f0-9]{48}$/i.test(safeWalletToken)) {
       return { ok:false, error:"Compte non connecté." };
     }
-    if (cleanUsername.length < 2) {
-      return { ok:false, error:"Choisis un pseudo d’au moins 2 caractères." };
+    const nameProblem = profileNameProblem(cleanUsername);
+    if (nameProblem) {
+      return { ok:false, error:nameProblem };
     }
     if (!PROFILE_AVATARS.includes(cleanAvatar)) {
       return { ok:false, error:"Choisis un avatar valide." };

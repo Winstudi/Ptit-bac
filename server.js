@@ -1,4 +1,5 @@
 "use strict";
+const { validWalletToken, validFriendCode } = require("./identity-validators.js");
 const express = require("express");
 const http = require("http");
 const path = require("path");
@@ -102,7 +103,16 @@ const bombMode = createBombMode(io, {
   looksLikeRealWord: answer => validationEngine.looksLikeRealWord(answer),
   // Même difficulté que le Classique (paliers + probabilités).
   difficultyConfig: () => ({ categoryLevels: CATEGORY_LEVELS, difficultyWeights: DIFFICULTY_WEIGHTS }),
-  levelFor: token => playerLevelFor(token)
+  levelFor: token => playerLevelFor(token),
+  officialName: async token => (await officialProfileFor(token))?.name || "",
+  // Présence unique : un siège Classique vivant ailleurs bloque l'entrée en Bombe ;
+  // un siège orphelin est libéré par le chemin habituel du Classique.
+  enterGuard: async (socket, token) => {
+    const release = await ptitBacReleaseRoomsBeforeNewSession(socket, token);
+    if (!release.ok) return { ok:false, code:"game_active", error:release.error };
+    if (hasActiveRoom(token)) return { ok:false, code:"game_active", error:"Quitte ta partie Classique avant de jouer en Bombe." };
+    return { ok:true };
+  }
 });
 
 require("./friends-hook.js")(io, {
@@ -177,6 +187,22 @@ async function checkDatabaseHealth(timeoutMs = 1500) {
     if (timer) clearTimeout(timer);
   }
 }
+
+// Diagnostic temporaire (lot A) : renvoie au demandeur, et à lui seul, ce que
+// le serveur voit de SA connexion, pour choisir la source d'adresse IP fiable
+// derrière le proxy Render. Rien n'est journalisé ni conservé.
+app.get("/api/ip-check", (req, res) => {
+  const ipTools = require("./identity-client-ip.js");
+  res.setHeader("Cache-Control", "no-store");
+  const seen = ipTools.candidates({ headers: req.headers, address: req.socket?.remoteAddress || "" });
+  res.json({
+    ok: true,
+    render: !!process.env.RENDER,
+    source: ipTools.configuredSource() || "historique",
+    retenue: ipTools.clientIp({ headers: req.headers, address: req.socket?.remoteAddress || "" }),
+    vues: seen
+  });
+});
 
 app.get("/health", async (req, res) => {
   const database = await checkDatabaseHealth();
@@ -1948,6 +1974,9 @@ function setPlayerSocket(room, player, socket) {
       previousSocket.leave(room.code);
       delete previousSocket.data.code;
       delete previousSocket.data.playerId;
+      // Reprise depuis un autre appareil : l'ancien est prévenu et ne tente pas
+      // de reprendre la place à son tour.
+      previousSocket.emit("game:takenOver", { mode:"classic", code:room.code });
     }
   }
   if (room.mode !== "quick" && player.socketId !== socket.id) player.lobbyReady = false;
@@ -3980,6 +4009,58 @@ function hasActiveRoom(token) {
   return [...rooms.values()].some(room => room.phase !== "finished" && room.players.some(p => p.walletToken === token));
 }
 
+/** Partie Classique active d'un portefeuille (pour la reprise sur un autre appareil). */
+function activeClassicFor(token) {
+  if (!token) return null;
+  for (const room of rooms.values()) {
+    if (room.phase === "finished") continue;
+    const player = room.players.find(p => !p.isBot && p.walletToken === token);
+    if (player) return { mode:"classic", code:room.code, playerId:player.id, phase:room.phase };
+  }
+  return null;
+}
+
+/**
+ * Profil officiel d'un portefeuille, lu en base : le pseudo et le code ami
+ * affichés en partie ne viennent jamais du client. null sans base de données
+ * (développement, simulateurs) : le pseudo saisi est alors conservé.
+ */
+async function officialProfileFor(token) {
+  const wallet = validWalletToken(token);
+  if (!wallet || !pgPool) return null;
+  const result = await pgPool.query(
+    "SELECT username, friend_code FROM public.users WHERE wallet_token=$1 LIMIT 1",
+    [wallet]
+  );
+  const row = result.rows[0];
+  return {
+    name: row ? cleanName(row.username) : "",
+    friendCode: row ? validFriendCode(row.friend_code) : ""
+  };
+}
+
+/** Remplace pseudo et code ami de la demande par ceux du profil officiel. */
+async function withOfficialProfile(socket, payload = {}) {
+  const token = payload.walletToken || socket?.data?.walletToken || "";
+  let official = null;
+  try {
+    official = await officialProfileFor(token);
+  } catch (err) {
+    console.warn("Profil officiel indisponible:", err.message);
+    return { ...payload, friendCode:"" };
+  }
+  if (!official) return payload;
+  return { ...payload, name: official.name || payload.name, friendCode: official.friendCode };
+}
+
+/** Partie Bombe en cours ailleurs : bloque l'entrée en Classique (siège orphelin libéré). */
+function bombPresenceBlock(socket, token) {
+  const wallet = validWalletToken(token);
+  if (!wallet) return null;
+  const result = bombMode.releaseFor(socket, wallet);
+  return result.ok ? null : result.error;
+}
+
 function createGameRoom(socket, { name, rounds = 1, duration = 60, categoryCount = 6, categoryDifficulty = "medium", avatar, frameId, friendCode, walletToken }, cb = () => {}, mode = "private") {
     const safeName = cleanName(name);
     const safeRounds = [1, 3, 5].includes(Number(rounds)) ? Number(rounds) : 1;
@@ -4318,11 +4399,13 @@ const quickMatch = require("./quick-match-v2.js")({
     );
     if (!release.ok) throw new Error(release.error);
     if (hasActiveRoom(result.token)) throw new Error("Quitte ta partie actuelle avant de chercher.");
+    const bombBlock = bombPresenceBlock(socket, result.token);
+    if (bombBlock) { socket.emit("game:activeHint"); throw new Error(bombBlock); }
 
     const state = await economyState(result.token);
     if (!state) throw new Error("Les parties rapides nécessitent la base de données.");
     if (state.lives < 1) throw new Error("Tu n’as plus de vie pour une partie rapide.");
-    return {...profile,walletToken:result.token};
+    return await withOfficialProfile(socket, {...profile,walletToken:result.token});
   },
   admit(entry, peers) {
     let result;
@@ -4419,6 +4502,8 @@ async function startPrivateRematch(list = [], { prepare = async () => {}, settin
       await prepare({ socket, item });
       const release = await ptitBacReleaseRoomsBeforeNewSession(socket, item.profile.walletToken);
       if (!release.ok) throw new Error(release.error);
+      const bombBlock = bombPresenceBlock(socket, item.profile.walletToken);
+      if (bombBlock) throw new Error(bombBlock);
 
       let result;
       const reply = value => { result = value; };
@@ -4668,9 +4753,11 @@ io.on("connection", socket => {
         token
       );
       if (!release.ok) {
-        return cb({ ok:false, error:release.error });
+        socket.emit("game:activeHint"); return cb({ ok:false, code:"game_active", error:release.error });
       }
-      createGameRoom(socket, payload, cb);
+      const bombBlock = bombPresenceBlock(socket, token);
+      if (bombBlock) { socket.emit("game:activeHint"); return cb({ ok:false, code:"game_active", error:bombBlock }); }
+      createGameRoom(socket, await withOfficialProfile(socket, payload), cb);
     } catch (err) {
       console.error("room:create cleanup:", err.message);
       cb({
@@ -4726,9 +4813,11 @@ io.on("connection", socket => {
         token
       );
       if (!release.ok) {
-        return cb({ ok:false, error:release.error });
+        socket.emit("game:activeHint"); return cb({ ok:false, code:"game_active", error:release.error });
       }
-      joinGameRoom(socket, payload, cb);
+      const bombBlock = bombPresenceBlock(socket, token);
+      if (bombBlock) { socket.emit("game:activeHint"); return cb({ ok:false, code:"game_active", error:bombBlock }); }
+      joinGameRoom(socket, await withOfficialProfile(socket, payload), cb);
     } catch (err) {
       console.error("room:join cleanup:", err.message);
       cb({
@@ -4736,6 +4825,17 @@ io.on("connection", socket => {
         error:"Impossible de fermer l’ancienne partie. Réessaie."
       });
     }
+  });
+
+  // Reprise d'une partie depuis un autre appareil : le serveur indique la
+  // partie active du joueur ; le client se reconnecte ensuite normalement.
+  socket.on("game:active", (payload = {}, cb = () => {}) => {
+    const token = validWalletToken(socket.data.accountWalletToken || payload.walletToken || socket.data.walletToken);
+    if (!token) return cb({ ok:true, game:null });
+    const classic = activeClassicFor(token);
+    if (classic) return cb({ ok:true, game:classic });
+    const bomb = bombMode.activeFor(token);
+    cb({ ok:true, game: bomb ? { mode:"bomb", code:bomb.code, playerId:bomb.playerId, phase:bomb.phase } : null });
   });
 
   socket.on("room:reconnect", async ({ code, playerId, walletToken, frameId, tagId }, cb = () => {}) => {

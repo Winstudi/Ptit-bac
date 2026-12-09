@@ -1,10 +1,44 @@
 "use strict";
 const { hashSessionToken, validSessionToken } = require("./account-auth.js");
+const { validWalletToken: validWallet } = require("./identity-validators.js");
 
 const AUTH_ENTRY_EVENTS = new Set(["auth:register", "auth:login", "auth:resume", "auth:logout"]);
-const validWallet = value => /^[a-f0-9]{48}$/i.test(String(value || "")) ? String(value).toLowerCase() : "";
+// Une vérification réussie reste valable 30 s pour ce socket : on évite une
+// requête PostgreSQL par événement (frappe en Bombe, réponses…). Une
+// révocation (déconnexion, suspension) invalide ce cache immédiatement.
+const ACCESS_CACHE_MS = 30_000;
 
-function createSessionAccess({ getPool = () => require("./db.js").getPool() } = {}) {
+// Partagé par toutes les instances : portefeuille -> heure de la dernière révocation.
+const revocations = new Map();
+
+/** Invalide le cache d'accès de tous les sockets liés à ce portefeuille. */
+function invalidateWallet(token, at = Date.now()) {
+  const wallet = validWallet(token);
+  if (wallet) revocations.set(wallet, at);
+  if (revocations.size > 5000) {
+    const limit = at - ACCESS_CACHE_MS * 2;
+    for (const [key, time] of revocations) if (time < limit) revocations.delete(key);
+  }
+}
+
+/**
+ * Seul point qui rattache un compte à un socket (connexion, inscription,
+ * reprise de session, poignée de main Socket.IO).
+ */
+function bindAccountSocket(socket, { userId, walletToken, sessionToken, isAdmin = false, email } = {}) {
+  socket.data.authInvalidated = false;
+  socket.data.accountUserId = String(userId || "");
+  socket.data.accountWalletToken = String(walletToken || "");
+  socket.data.walletToken = String(walletToken || "");
+  socket.data.accountSessionToken = String(sessionToken || "");
+  socket.data.isAccountAdmin = isAdmin === true;
+  if (email !== undefined) socket.data.accountEmail = email;
+  socket.data.accessCache = sessionToken
+    ? { key: `session:${sessionToken}`, wallet: String(walletToken || ""), at: Date.now() }
+    : null;
+}
+
+function createSessionAccess({ getPool = () => require("./db.js").getPool(), now = Date.now, cacheMs = ACCESS_CACHE_MS } = {}) {
   async function sessionIdentity(raw) {
     const db = getPool();
     if (!db || !validSessionToken(raw)) return null;
@@ -22,30 +56,47 @@ function createSessionAccess({ getPool = () => require("./db.js").getPool() } = 
   }
 
   function bind(socket, row, raw) {
-    socket.data.authInvalidated = false;
-    socket.data.accountUserId = String(row.user_id);
-    socket.data.accountWalletToken = String(row.wallet_token);
-    socket.data.accountSessionToken = raw;
-    socket.data.isAccountAdmin = row.is_admin === true;
+    bindAccountSocket(socket, { userId: row.user_id, walletToken: row.wallet_token, sessionToken: raw, isAdmin: row.is_admin === true });
+  }
+
+  function cached(socket, key) {
+    const entry = socket.data.accessCache;
+    if (!entry || entry.key !== key) return false;
+    if (now() - entry.at >= cacheMs) return false;
+    const wallet = socket.data.accountWalletToken || entry.wallet;
+    const revokedAt = wallet ? revocations.get(wallet) : 0;
+    return !(revokedAt && revokedAt >= entry.at);
+  }
+
+  function remember(socket, key, wallet) {
+    socket.data.accessCache = { key, wallet, at: now() };
   }
 
   async function authenticate(socket, raw) {
     const row = await sessionIdentity(raw);
     if (!row) return false;
     bind(socket, row, raw);
+    remember(socket, `session:${raw}`, row.wallet_token);
     return true;
   }
 
-  async function authorize(socket, eventName, payload) {
-    const db = getPool();
+  async function authorize(socket, eventName, payload = {}) {
     if (AUTH_ENTRY_EVENTS.has(eventName)) return true;
     if (socket.data.authInvalidated) return false;
+    const db = getPool();
     if (!db) return true;
     const raw = socket.data.accountSessionToken;
     if (raw) {
-      const row = await sessionIdentity(raw);
-      if (!row || row.wallet_token !== socket.data.accountWalletToken) return false;
-      bind(socket, row, raw);
+      const key = `session:${raw}`;
+      if (!cached(socket, key)) {
+        const row = await sessionIdentity(raw);
+        if (!row || row.wallet_token !== socket.data.accountWalletToken) {
+          socket.data.accessCache = null;
+          return false;
+        }
+        bind(socket, row, raw);
+        remember(socket, key, row.wallet_token);
+      }
       if (eventName.startsWith("admin:") && !socket.data.isAccountAdmin) return false;
       return true;
     }
@@ -53,13 +104,20 @@ function createSessionAccess({ getPool = () => require("./db.js").getPool() } = 
     const token = validWallet(payload.walletToken || payload.token || socket.data.walletToken ||
       socket.data.ptitWalletToken || socket.data.ptitChatWalletToken);
     if (!token) return !socket.data.accountWalletToken;
+    if (socket.data.accountWalletToken) return false;
+    const key = `guest:${token}`;
+    if (cached(socket, key)) return true;
     const result = await db.query(`
       SELECT u.admin_banned, EXISTS(SELECT 1 FROM public.ptitbac_accounts a
                                     WHERE a.user_id=u.id) AS has_account
         FROM public.users u WHERE u.wallet_token=$1 LIMIT 1`, [token]);
     const row = result.rows[0];
-    return !socket.data.accountWalletToken && !row?.admin_banned && !row?.has_account;
+    const allowed = !row?.admin_banned && !row?.has_account;
+    if (allowed) remember(socket, key, token);
+    else socket.data.accessCache = null;
+    return allowed;
   }
   return { authenticate, authorize };
 }
-module.exports = { createSessionAccess };
+
+module.exports = { createSessionAccess, bindAccountSocket, invalidateWallet, ACCESS_CACHE_MS };
